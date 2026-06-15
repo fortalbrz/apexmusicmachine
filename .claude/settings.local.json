@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(uv *)",
+      "Bash(pip *)",
+      "Bash(cmd *)",
+      "Bash(powershell *)"       
+    ]
+  }
+}

@@ -1,1 +1,1 @@
-"""Tests for apexmusic package"""
+"""Tests for apexmusic package."""
