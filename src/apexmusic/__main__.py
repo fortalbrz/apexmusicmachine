@@ -90,6 +90,12 @@ Examples:
         "video",
         help="Create a music video from a music file",
     )
+
+    # Make video command
+    subparsers.add_parser(
+        "bots",
+        help="Create bots that open browser instances to specified URLs",
+    )
    
     video_parser.add_argument(
         "-f", "--file",
@@ -284,6 +290,60 @@ def _handle_video(filename: str, lyrics_file: str = '', provider: str = '', mode
     return 0
 
 
+def _handle_bots(verbose: bool = False, urls_file: str = '') -> int:
+    """
+    Handle the bots command - manage AI bots.
+
+    Args:
+        verbose: Enable verbose logging output
+        urls_file: Path to the file containing URLs for the bots
+    """
+    if verbose:  
+        print("Apex Music Machine - Starting AI Bots")
+    
+    # Read the bots file and extract URLs
+    bots_file = urls_file if urls_file else r"D:\dev\git\apexmusicmachine\docs\bots.txt"
+    
+    try:
+        with open(bots_file, 'r') as f:
+            lines = f.readlines()
+        
+        # Extract all lines starting with "http"
+        urls = [line.strip() for line in lines if line.strip().startswith("http")]
+        
+        if not urls:
+            logger.error("No URLs found in bots file")
+            return 1
+        
+        if verbose:
+            print(f"Found {len(urls)} URLs")
+        
+
+        # urls = urls[0:1]
+
+        # Create BrowserBot instance and run
+        from apexmusic.processing.bots import BrowserBot
+        bot = BrowserBot(use_selenium=False, 
+                         max_parallel_instances=10,
+                         whatchdog_timer=5*60, 
+                         minimize_windows=True)
+        bot.open_browsers(urls, num_instances=1, duration_seconds=290)
+        bot.wait_for_completion()
+        bot.close_all()
+        
+        if verbose:
+            print("Bot operation completed")
+        
+        return 0
+    
+    except FileNotFoundError:
+        logger.error(f"Bots file not found: {bots_file}")
+        return 1
+    except Exception as e:
+        logger.error(f"Error in bot operation: {str(e)}")
+        return 1
+
+
 def _handle_test(verbose: bool = False) -> int:
     """
     Handle the test command - check if the system is working properly.
@@ -358,6 +418,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             
         case "test":
             return _handle_test(args.verbose)
+        
+        case "bots":
+            return _handle_bots(args.verbose)
 
         case _:
             parser.print_help()

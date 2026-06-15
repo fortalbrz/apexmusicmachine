@@ -16,6 +16,9 @@ REM uv pip install -e %~dp0\ --system
 
 del /q %~dp0\src\apexmusic.egg-info /s /q
 
+REM Generate beautiful HTML from readme.md using pandoc
+pandoc %~dp0\readme.md -f markdown -t html5 --standalone --css=https://cdn.jsdelivr.net/npm/water.css@2/out/dark.css -o %~dp0\docs\index.html
+
 @echo off
 set PYTHONPATH=src;%PYTHONPATH%
 python -m apexmusic --verbose test
