@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
-# _ __ ___   _   _ ___ _  ___
-# | '_ ` _  || | | / __| |/ __|
-# | | | | | || |_| |__ | | (__
-# |_| |_| |_||___,_|___/_|___|
-"""Apex Music Machine — command line interface."""
+"""Apex Music Machine processing package.
+
+_ __ ___   _   _ ___ _  ___
+| '_ ` _  || | | / __| |/ __|
+| | | | | || |_| |__ | | (__
+|_| |_| |_||___,_|___/_| ___|
+
+Apex Music Machine — command line interface.
+
+@author: Jorge Albuquerque
+@email: sonoriabr@gmail.com
+"""
 
 import json
 import logging
@@ -367,7 +374,7 @@ def _handle_test(verbose: bool = False) -> int:
         typer.echo("Apex Music Machine — System Test")
 
     try:
-        import cupy as cp
+        import cupy as cp  # type: ignore[import-untyped]
         import numpy as np
 
         result = cp.asnumpy(cp.sum(cp.asarray(np.arange(10))))
@@ -392,7 +399,7 @@ def _handle_test(verbose: bool = False) -> int:
     return 0
 
 
-def _handle_download_lyrics(band: str, output_dir: str, delay: float) -> int:
+def _handle_download_lyrics(band: str, output_dir: str = "D:\\dev\\boots", delay: float = 2) -> int:
     """Scrape and save all lyrics for *band* as markdown files.
 
     Args:

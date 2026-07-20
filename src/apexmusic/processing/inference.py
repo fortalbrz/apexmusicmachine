@@ -68,7 +68,7 @@ class LyricInferenceEngine:
                 if stale:
                     self._collection.delete(ids=stale)
 
-            self._collection.add(documents=chunks, ids=ids, metadatas=meta)
+            self._collection.add(documents=chunks, ids=ids, metadatas=meta)  # type: ignore[arg-type]
             indexed += 1
 
         if indexed:
@@ -106,7 +106,8 @@ class LyricInferenceEngine:
             query_texts=[topic],
             n_results=min(n_results, count),
         )
-        context = "\n\n---\n\n".join(results["documents"][0])
+        docs = results["documents"]
+        context = "\n\n---\n\n".join(docs[0] if docs else [])
 
         prompt = (
             f"Study these lyric examples:\n\n{context}\n\n---\n\n"
@@ -136,7 +137,7 @@ class LyricInferenceEngine:
         )
         return client.get_or_create_collection(
             name=_COLLECTION,
-            embedding_function=embed_fn,
+            embedding_function=embed_fn,  # type: ignore[arg-type]
             metadata={"hnsw:space": "cosine"},
         )
 

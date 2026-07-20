@@ -89,6 +89,10 @@ class YouTubeUploader:
             chunksize=_UPLOAD_CHUNK,
         )
 
+        if not self._youtube:
+            logger.warning("Youtube not defined")
+            return None
+
         request = self._youtube.videos().insert(
             part="snippet,status",
             body=body,
@@ -140,10 +144,13 @@ class YouTubeUploader:
                     )
                     return False
                 flow = InstalledAppFlow.from_client_secrets_file(str(secret), _SCOPES)
-                creds = flow.run_local_server(port=0)
+                creds = flow.run_local_server(port=0)  # type: ignore[assignment]
 
-            token_path.write_text(creds.to_json(), encoding="utf-8")
-            logger.info("OAuth token cached at %s", token_path)
+            if creds:
+                token_path.write_text(creds.to_json(), encoding="utf-8")
+                logger.info("OAuth token cached at %s", token_path)
+            else:
+                logger.warning("Empty OAuth token cached")
 
         self._youtube = build("youtube", "v3", credentials=creds)
         return True

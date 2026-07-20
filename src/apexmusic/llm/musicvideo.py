@@ -47,7 +47,7 @@ class Scene:
     sequence_number: int
     start_time: float
     end_time: float
-    duration: timedelta
+    duration: float
     section_type: str
     description: str
     visual_elements: list[str]
@@ -104,10 +104,11 @@ class MusicVideoDirector:
             llm_service: Instance of AbstractChat for LLM communication.
             artist_name: Name of the artist for the music video.
         """
-        self.chat_service: str = llm_service
+        self.chat_service: AbstractChat = llm_service
         self.artist_name: str = artist_name
         self.song_title: str = ""
         self.lyrics: str = ""
+        self.prompt: str = ""
         self.duration: timedelta = timedelta(minutes=4)
         self.clip_description: str = ""
         self.music_analysis: MusicAnalysis | None = None
@@ -188,7 +189,7 @@ Please provide a detailed analysis in JSON format with the following structure:
     "video description": "Write a 2 lines compelling video description for YouTube (language for Generation Z on the internet, creative and engaging) that includes the song title, artist name, and a brief description of the video's concept and mood. Include relevant keywords for SEO optimization."
 }}
 
-Return ONLY valid JSON, no additional text."""
+Return ONLY valid JSON, no additional text."""  # noqa: E501
 
         response = self.chat_service.chat(analysis_prompt, temperature=0.7)
         analysis_data = self._parse_json_response(response)
@@ -200,9 +201,7 @@ Return ONLY valid JSON, no additional text."""
             key_themes=analysis_data.get("key_themes", []),
             suggested_aesthetics=analysis_data.get("suggested_aesthetics", []),
             color_palette=analysis_data.get("color_palette", []),
-            video_title=analysis_data.get(
-                "video_title", f"{self.song_title} - {self.artist_name}"
-            ),
+            video_title=analysis_data.get("video_title", f"{self.song_title} - {self.artist_name}"),
             video_description=analysis_data.get(
                 "video_description", f"{self.song_title} - {self.artist_name}"
             ),
@@ -223,6 +222,7 @@ Return ONLY valid JSON, no additional text."""
         # Ensure sentiment analysis is done first
         if self.music_analysis is None:
             self.analyze_sentiment()
+        assert self.music_analysis is not None
 
         concept_prompt = f"""Create a compelling music video concept for the following song.
 
@@ -252,7 +252,7 @@ Please develop a cohesive music video concept in JSON format:
     "overall_mood": "The overall atmospheric and emotional mood to maintain"
 }}
 
-Return ONLY valid JSON, no additional text."""
+Return ONLY valid JSON, no additional text."""  # noqa: E501
 
         response = self.chat_service.chat(concept_prompt, temperature=0.8)
         concept_data = self._parse_json_response(response)
@@ -289,6 +289,7 @@ Return ONLY valid JSON, no additional text."""
         # Ensure concept is defined
         if self.video_concept is None:
             self.define_concept()
+        assert self.video_concept is not None
 
         scene_prompt = (
             f"Create a detailed scene sequence for a music video with total duration of"
@@ -368,6 +369,7 @@ Return ONLY valid JSON, no additional text."""
         # Ensure concept is defined
         if self.video_concept is None:
             self.define_concept()
+        assert self.video_concept is not None
 
         system_message = (
             "You are an expert at writing detailed, cinematic prompts for AI video generation"
@@ -471,6 +473,8 @@ Return ONLY valid JSON, no additional text."""
             self.create_scene_sequence()
         if not self.scene_sequence[0].kling_prompt:
             self.create_video_generator_prompts()
+        assert self.music_analysis is not None
+        assert self.video_concept is not None
 
         return {
             "metadata": {
@@ -535,7 +539,7 @@ Return ONLY valid JSON, no additional text."""
 
         Raises:
             IOError: If the file cannot be written.
-        """
+        """  # noqa: DOC502
         # Get the complete plan
         full_plan = self.get_full_plan()
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "apexmusic"
-version = "0.1.0"
+version = "1.0.0"
 description = "A dark music brand"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -61,8 +61,14 @@ packages = ["apexmusic"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py", "*_test.py"]
-addopts = "-v --cov=src/apexmusic --cov-fail-under=90"
+addopts = "-v --cov=src/apexmusic/llm --cov-fail-under=90"
 markers = [
     "slow: marks tests as slow",
     "gpu: marks tests that require a CUDA-capable GPU",
+]
+
+[tool.pyrefly]
+project-includes = [
+    "**/*.py*",
+    "**/*.ipynb",
 ]

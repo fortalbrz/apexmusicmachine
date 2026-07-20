@@ -122,7 +122,7 @@ class OllamaChat(AbstractChat):
     """
 
     def __init__(
-        self, model: str = DEFAULT_OLLAMA_MODEL, base_url: str = DEFAULT_OLLAMA_SERVER
+        self, model: str | None = DEFAULT_OLLAMA_MODEL, base_url: str | None = DEFAULT_OLLAMA_SERVER
     ) -> None:
         """Initialize the Ollama chat interface.
 
@@ -138,6 +138,7 @@ class OllamaChat(AbstractChat):
 
         self.model = model
         self.base_url = base_url
+        self.api_url = f"{self.base_url}/api/chat"
         self.client = ollama.Client(host=base_url, timeout=1200)
 
     def _verify_connection(self) -> bool:
@@ -287,7 +288,7 @@ class ClaudeChat(AbstractChat):
             }
             response = requests.post(self.api_url, json=payload, headers=headers, timeout=5)
             return response.status_code == 200
-        except requests.exceptions.RequestException:
+        except Exception:
             return False
 
     def chat_stream(

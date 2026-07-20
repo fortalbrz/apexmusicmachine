@@ -4,12 +4,13 @@
 Tests for AbstractChat, OllamaChat, and ClaudeChat classes.
 """
 
+import requests
 from unittest.mock import Mock, patch
 
 import pytest
 
+from apexmusic.constants import DEFAULT_OLLAMA_MODEL
 from apexmusic.llm.chat import ClaudeChat, OllamaChat
-from build.lib.apexmusic.constants import DEFAULT_OLLAMA_MODEL
 
 
 class TestAbstractChat:
@@ -77,48 +78,44 @@ class TestOllamaChat:
         assert chat.base_url == "http://127.0.0.1:8080"
         assert chat.api_url == "http://127.0.0.1:8080/api/chat"
 
-    def test_init_empty_model_defaults(self):
+    def test_init_empty_model_defaults(self, monkeypatch):
         """Test that empty model name defaults to qwen2.5:14b."""
+        monkeypatch.delenv("OLLAMA_MODEL", raising=False)
         chat = OllamaChat(model="", base_url="http://localhost:11434")
         assert chat.model == DEFAULT_OLLAMA_MODEL
 
-    def test_init_none_model_defaults(self):
+    def test_init_none_model_defaults(self, monkeypatch):
         """Test that None model name defaults to qwen2.5:14b."""
+        monkeypatch.delenv("OLLAMA_MODEL", raising=False)
         chat = OllamaChat(model=None, base_url="http://localhost:11434")
         assert chat.model == DEFAULT_OLLAMA_MODEL
 
-    @patch("requests.get")
-    def test_verify_connection_success(self, mock_get):
+    def test_verify_connection_success(self):
         """Test successful connection verification."""
-        mock_response = Mock()
-        mock_response.status_code = 200
-        mock_get.return_value = mock_response
-
         chat = OllamaChat()
+        chat.client = Mock()
+        chat.client.list.return_value = []
+
         assert chat._verify_connection() is True
-        mock_get.assert_called_once_with("http://localhost:11434/api/tags", timeout=5)
+        chat.client.list.assert_called_once()
 
-    @patch("requests.get")
-    def test_verify_connection_failure(self, mock_get):
+    def test_verify_connection_failure(self):
         """Test failed connection verification."""
-        mock_get.side_effect = Exception("Connection error")
-
         chat = OllamaChat()
+        chat.client = Mock()
+        chat.client.list.side_effect = Exception("Connection error")
+
         assert chat._verify_connection() is False
 
-    @patch("requests.post")
-    def test_chat_stream_success(self, mock_post):
+    def test_chat_stream_success(self):
         """Test successful chat stream."""
         chat = OllamaChat()
-
-        # Mock streaming response
-        mock_response = Mock()
-        mock_response.iter_lines.return_value = [
-            b'{"message": {"content": "Hello"}}',
-            b'{"message": {"content": " "}}',
-            b'{"message": {"content": "world"}}',
+        chat.client = Mock()
+        chat.client.chat.return_value = [
+            {"message": {"content": "Hello"}},
+            {"message": {"content": " "}},
+            {"message": {"content": "world"}},
         ]
-        mock_post.return_value = mock_response
 
         result = list(chat.chat_stream("Hi"))
         assert "".join(result) == "Hello world"
@@ -126,36 +123,32 @@ class TestOllamaChat:
         assert chat.conversation_history[0]["role"] == "user"
         assert chat.conversation_history[1]["role"] == "assistant"
 
-    @patch("requests.post")
-    def test_chat_stream_with_max_tokens(self, mock_post):
+    def test_chat_stream_with_max_tokens(self):
         """Test chat stream with max_tokens parameter."""
         chat = OllamaChat()
-        mock_response = Mock()
-        mock_response.iter_lines.return_value = [b'{"message": {"content": "test"}}']
-        mock_post.return_value = mock_response
+        chat.client = Mock()
+        chat.client.chat.return_value = [{"message": {"content": "test"}}]
 
         list(chat.chat_stream("test", max_tokens=100))
 
-        call_args = mock_post.call_args
-        payload = call_args[1]["json"]
-        assert payload["options"]["num_predict"] == 100
+        call_args = chat.client.chat.call_args
+        options = call_args[1]["options"]
+        assert options["num_predict"] == 100
 
-    @patch("requests.post")
-    def test_chat_non_streaming(self, mock_post):
+    def test_chat_non_streaming(self):
         """Test non-streaming chat method."""
         chat = OllamaChat()
-        mock_response = Mock()
-        mock_response.iter_lines.return_value = [b'{"message": {"content": "response"}}']
-        mock_post.return_value = mock_response
+        chat.client = Mock()
+        chat.client.chat.return_value = [{"message": {"content": "response"}}]
 
         result = chat.chat("test message")
         assert result == "response"
 
-    @patch("requests.post")
-    def test_chat_stream_request_exception(self, mock_post):
+    def test_chat_stream_request_exception(self):
         """Test chat stream with request exception."""
         chat = OllamaChat()
-        mock_post.side_effect = Exception("Network error")
+        chat.client = Mock()
+        chat.client.chat.side_effect = Exception("Network error")
 
         result = list(chat.chat_stream("test"))
         assert len(result) > 0
@@ -251,3 +244,38 @@ class TestClaudeChat:
 
         result = chat.chat("test message")
         assert result == "response"
+
+    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
+    def test_init_empty_model_defaults_to_sonnet(self):
+        """Test that empty model defaults to claude-3-5-sonnet."""
+        chat = ClaudeChat(model="")
+        assert chat.model == "claude-3-5-sonnet-20241022"
+
+    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
+    def test_parse_sse_line_none(self):
+        """Test _parse_sse_line with None input returns empty string."""
+        assert ClaudeChat._parse_sse_line(None) == ""
+
+    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
+    def test_parse_sse_line_invalid_json(self):
+        """Test _parse_sse_line with invalid JSON returns empty string."""
+        assert ClaudeChat._parse_sse_line(b"data: {invalid json}") == ""
+
+    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
+    @patch("requests.post")
+    def test_chat_stream_connection_error(self, mock_post):
+        """Test chat stream when request raises RequestException."""
+        mock_post.side_effect = requests.exceptions.RequestException("Network error")
+        chat = ClaudeChat()
+        result = list(chat.chat_stream("test"))
+        assert len(result) > 0
+        assert "Error communicating with Claude API" in result[0]
+
+
+class TestOllamaChatBaseUrl:
+    def test_init_empty_base_url_defaults(self, monkeypatch):
+        """Test that empty base_url defaults to server constant."""
+        from apexmusic.constants import DEFAULT_OLLAMA_SERVER
+        monkeypatch.delenv("OLLAMA_SERVER", raising=False)
+        chat = OllamaChat(base_url="")
+        assert chat.base_url == DEFAULT_OLLAMA_SERVER

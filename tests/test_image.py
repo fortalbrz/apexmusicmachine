@@ -4,6 +4,7 @@
 Tests for ImageGenerator and VideoGenerator classes from apexmusic.llm.image.
 """
 
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,12 +23,15 @@ class TestImageGenerator(unittest.TestCase):
     @patch("apexmusic.llm.image.StableDiffusionImg2ImgPipeline.from_pretrained")
     def setUp(self, mock_img2img_pipeline, mock_txt2img_pipeline):
         """Set up test fixtures."""
-        # Mock the pipelines
-        self.mock_txt2img = MagicMock()
-        self.mock_img2img = MagicMock()
+        # __init__ does: pipeline = from_pretrained(...); pipeline = pipeline.to(device)
+        # so the stored pipeline is from_pretrained().to(), not from_pretrained()
+        txt2img_pre = MagicMock()
+        img2img_pre = MagicMock()
+        mock_txt2img_pipeline.return_value = txt2img_pre
+        mock_img2img_pipeline.return_value = img2img_pre
 
-        mock_txt2img_pipeline.return_value = self.mock_txt2img
-        mock_img2img_pipeline.return_value = self.mock_img2img
+        self.mock_txt2img = txt2img_pre.to.return_value
+        self.mock_img2img = img2img_pre.to.return_value
 
         # Initialize generator with mocked pipelines
         self.generator = ImageGenerator()
@@ -108,7 +112,7 @@ class TestImageGenerator(unittest.TestCase):
         assert call_args.kwargs["height"] == 768
         assert call_args.kwargs["width"] == 768
         assert call_args.kwargs["num_inference_steps"] == 30
-        assert call_args.kwargs["guidance_scale"] == 5.0
+        assert math.isclose(call_args.kwargs["guidance_scale"], 5.0, rel_tol=1e-12, abs_tol=1e-12)
         assert call_args.kwargs["num_images_per_prompt"] == 2
 
     def test_generate_from_reference_with_image_path(self):
@@ -133,7 +137,7 @@ class TestImageGenerator(unittest.TestCase):
 
             # Verify strength parameter
             call_args = self.mock_img2img.call_args
-            assert call_args.kwargs["strength"] == 0.8
+            assert math.isclose(call_args.kwargs["strength"], 0.8, rel_tol=1e-12, abs_tol=1e-12)
         finally:
             Path(tmp_path).unlink()
 
@@ -179,7 +183,7 @@ class TestImageGenerator(unittest.TestCase):
         mock_images = [Image.new("RGB", (512, 512))]
         self.mock_img2img.return_value = MagicMock(images=mock_images)
 
-        ref_images = [Image.new("RGB", (512, 512)), Image.new("RGB", (512, 512))]
+        ref_images: list[str | Path | Image.Image] = [Image.new("RGB", (512, 512)), Image.new("RGB", (512, 512))]
 
         result = self.generator.generate(
             prompt="Transform these images", reference_images=ref_images
@@ -196,8 +200,11 @@ class TestVideoGenerator(unittest.TestCase):
     @patch("apexmusic.llm.image.DiffusionPipeline.from_pretrained")
     def setUp(self, mock_pipeline):
         """Set up test fixtures."""
-        self.mock_pipeline = MagicMock()
-        mock_pipeline.return_value = self.mock_pipeline
+        # __init__ does: pipeline = from_pretrained(...); pipeline = pipeline.to(device)
+        # so the stored pipeline is from_pretrained().to(), not from_pretrained()
+        pre = MagicMock()
+        mock_pipeline.return_value = pre
+        self.mock_pipeline = pre.to.return_value
 
         self.generator = VideoGenerator()
 
@@ -257,7 +264,7 @@ class TestVideoGenerator(unittest.TestCase):
         assert call_args.kwargs["negative_prompt"] == "static"
         assert call_args.kwargs["num_frames"] == 8
         assert call_args.kwargs["num_inference_steps"] == 20
-        assert call_args.kwargs["guidance_scale"] == 6.0
+        assert math.isclose(call_args.kwargs["guidance_scale"], 6.0, rel_tol=1e-12, abs_tol=1e-12)
 
     def test_generate_from_prompt_with_seed(self):
         """Test video generation with seed for reproducibility."""
@@ -282,7 +289,7 @@ class TestVideoGenerator(unittest.TestCase):
 
         assert len(result) == 16
         call_args = self.mock_pipeline.call_args
-        assert call_args.kwargs["strength"] == 0.7
+        assert call_args.kwargs["strength"] == 0.7  # noqa: RUF069
 
     def test_generate_without_reference(self):
         """Test unified generate method without reference."""
@@ -346,6 +353,55 @@ class TestVideoGenerator(unittest.TestCase):
                 # Verify audio parameters are in command
                 assert "-i" in call_args
                 assert str(audio_path) in call_args
+
+
+    def test_enable_attention_slicing_not_supported(self):
+        """Test VideoGenerator when pipeline doesn't support attention slicing."""
+        with patch("apexmusic.llm.image.DiffusionPipeline.from_pretrained") as mock_pre:
+            pre = MagicMock()
+            mock_pipeline = MagicMock()
+            mock_pipeline.enable_attention_slicing.side_effect = AttributeError
+            pre.to.return_value = mock_pipeline
+            mock_pre.return_value = pre
+            generator = VideoGenerator(enable_attention_slicing=True)
+            assert generator is not None
+
+    def test_generate_from_prompt_tensor_frames(self):
+        """Test video generation when pipeline returns tensor frames."""
+        import torch
+        tensor_frames = torch.zeros(4, 8, 8, 3)
+        self.mock_pipeline.return_value = MagicMock(frames=[tensor_frames])
+
+        result = self.generator.generate_from_prompt(prompt="A scene", num_frames=4)
+
+        assert len(result) == 4
+        assert isinstance(result[0], Image.Image)
+
+    def test_generate_with_reference_from_path(self):
+        """Test reference image generation when reference_image is a file path."""
+        mock_frames = [Image.new("RGB", (576, 320)) for _ in range(4)]
+        self.mock_pipeline.return_value = MagicMock(frames=[mock_frames])
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ref_path = Path(temp_dir) / "ref.png"
+            Image.new("RGB", (100, 100)).save(str(ref_path))
+
+            result = self.generator.generate_with_reference(
+                prompt="A scene", reference_image=str(ref_path)
+            )
+            assert len(result) == 4
+
+    def test_generate_with_reference_tensor_frames(self):
+        """Test reference image generation when pipeline returns tensor frames."""
+        import torch
+        tensor_frames = torch.zeros(4, 8, 8, 3)
+        self.mock_pipeline.return_value = MagicMock(frames=[tensor_frames])
+
+        ref_image = Image.new("RGB", (100, 100))
+        result = self.generator.generate_with_reference(prompt="A scene", reference_image=ref_image)
+
+        assert len(result) == 4
+        assert isinstance(result[0], Image.Image)
 
 
 if __name__ == "__main__":

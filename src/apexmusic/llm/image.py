@@ -55,23 +55,25 @@ class ImageGenerator:
         self.dtype = dtype
 
         # Load the text-to-image pipeline
-        self.txt2img_pipeline = StableDiffusionPipeline.from_pretrained(
+        txt2img = StableDiffusionPipeline.from_pretrained(
             model_id,
             torch_dtype=dtype,
             safety_checker=None,  # Disable safety checker for faster inference
         )
-        self.txt2img_pipeline = self.txt2img_pipeline.to(device)
+        assert txt2img is not None
+        self.txt2img_pipeline = txt2img.to(device)
 
         if enable_attention_slicing:
             self.txt2img_pipeline.enable_attention_slicing()
 
         # Load the image-to-image pipeline for reference image support
-        self.img2img_pipeline = StableDiffusionImg2ImgPipeline.from_pretrained(
+        img2img = StableDiffusionImg2ImgPipeline.from_pretrained(
             model_id,
             torch_dtype=dtype,
             safety_checker=None,
         )
-        self.img2img_pipeline = self.img2img_pipeline.to(device)
+        assert img2img is not None
+        self.img2img_pipeline = img2img.to(device)
 
         if enable_attention_slicing:
             self.img2img_pipeline.enable_attention_slicing()
@@ -108,7 +110,7 @@ class ImageGenerator:
                 torch.cuda.manual_seed(seed)
 
         with torch.no_grad():
-            result = self.txt2img_pipeline(
+            result = self.txt2img_pipeline(  # type: ignore[operator]
                 prompt=prompt,
                 negative_prompt=negative_prompt,
                 height=height,
@@ -165,7 +167,7 @@ class ImageGenerator:
                 torch.cuda.manual_seed(seed)
 
         with torch.no_grad():
-            result = self.img2img_pipeline(
+            result = self.img2img_pipeline(  # type: ignore[operator]
                 prompt=prompt,
                 image=ref_img,
                 negative_prompt=negative_prompt,
@@ -266,11 +268,12 @@ class VideoGenerator:
         self.dtype = dtype
 
         # Load the text-to-video pipeline
-        self.pipeline = DiffusionPipeline.from_pretrained(
+        pipeline = DiffusionPipeline.from_pretrained(
             model_id,
             torch_dtype=dtype,
         )
-        self.pipeline = self.pipeline.to(device)
+        assert pipeline is not None
+        self.pipeline = pipeline.to(device)
 
         if enable_attention_slicing:
             try:
@@ -311,7 +314,7 @@ class VideoGenerator:
 
         with torch.no_grad():
             # Generate video frames
-            result = self.pipeline(
+            result = self.pipeline(  # type: ignore[operator]
                 prompt=prompt,
                 negative_prompt=negative_prompt,
                 num_frames=num_frames,
@@ -329,8 +332,8 @@ class VideoGenerator:
             return frames
         if isinstance(frames, torch.Tensor):
             # Convert tensor to PIL images
-            frames = (frames * 255).astype(np.uint8)
-            return [Image.fromarray(f) for f in frames]
+            frames_np = (frames * 255).to(torch.uint8).cpu().numpy()
+            return [Image.fromarray(f) for f in frames_np]
         return frames
 
     def generate_with_reference(
@@ -379,7 +382,7 @@ class VideoGenerator:
 
         with torch.no_grad():
             # Use image as first frame to guide video generation
-            result = self.pipeline(
+            result = self.pipeline(  # type: ignore[operator]
                 prompt=prompt,
                 negative_prompt=negative_prompt,
                 image=ref_img,
@@ -396,7 +399,7 @@ class VideoGenerator:
         if isinstance(frames, list) and isinstance(frames[0], Image.Image):
             return frames
         if isinstance(frames, torch.Tensor):
-            frames = (frames * 255).astype(np.uint8)
+            frames = (frames * 255).to(torch.uint8).cpu().numpy()
             return [Image.fromarray(f) for f in frames]
         return frames
 

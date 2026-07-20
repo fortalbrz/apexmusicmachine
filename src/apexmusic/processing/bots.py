@@ -28,10 +28,10 @@ class BrowserBot:
         >>> bot.wait_for_completion()
     """
 
-    def __init__(self, **kwargs):
+    def __init__(self, **kwargs) -> None:  # noqa: D417
         r"""Initialize the BrowserBot.
 
-        Keyword Arguments:
+        Args:
             use_selenium (bool): Whether to use Selenium for browser automation.
                 If True and Selenium is not available, falls back to webbrowser.
                 Defaults to True.
@@ -55,7 +55,7 @@ class BrowserBot:
         self.enable_browser_monitor = kwargs.get("enable_browser_monitor", False)
         self.watchdog_timer = kwargs.get("watchdog_timer", 0)
         self.browser_instances: list = []
-        self.processes: list[subprocess.Popen] = []
+        self.processes: list = []
         self.threads: list[threading.Thread] = []
 
         # Track active browser instances with timestamps
@@ -72,8 +72,8 @@ class BrowserBot:
         self.selenium_available = False
         if self.use_selenium:
             try:
-                from selenium import webdriver
-                from selenium.webdriver.common.by import By
+                from selenium import webdriver  # type: ignore[import-untyped]
+                from selenium.webdriver.common.by import By  # type: ignore[import-untyped]
 
                 self.webdriver = webdriver
                 self.By = By
@@ -239,11 +239,11 @@ class BrowserBot:
             instance_id (int): ID for tracking this instance.
         """
 
-        def run_selenium_in_process(url: str, instance_id: int) -> None:
+        def run_selenium_in_process(url: str, instance_id: int) -> None:  # noqa: PLR0912
             """Run Selenium browser in a separate process."""
             driver = None
             try:
-                from selenium import webdriver
+                from selenium import webdriver  # type: ignore[import-untyped]
 
                 options = webdriver.ChromeOptions()
 
@@ -261,9 +261,7 @@ class BrowserBot:
                         logger.warning("[Selenium] Could not minimize window: %s", e)
 
                 if url.startswith("https://youtu.be/"):
-                    url_nav = url.replace(
-                        "https://youtu.be/", "https://www.youtube.com/watch?v="
-                    )
+                    url_nav = url.replace("https://youtu.be/", "https://www.youtube.com/watch?v=")
                 else:
                     url_nav = url
 
@@ -458,8 +456,7 @@ class BrowserBot:
             exit_code = process.wait()  # Block until process exits
             if self.enable_browser_monitor:
                 logger.info(
-                    "[Monitor] Browser instance %d (PID: %d) closed unexpectedly"
-                    " (exit code: %d)",
+                    "[Monitor] Browser instance %d (PID: %d) closed unexpectedly (exit code: %d)",
                     instance_id + 1,
                     process.pid,
                     exit_code,
@@ -548,7 +545,7 @@ class BrowserBot:
                 for browser in browser_processes:
                     try:
                         subprocess.run(  # noqa: S603
-                            ["taskkill", "/IM", f"{browser}.exe", "/F"],
+                            ["taskkill", "/IM", f"{browser}.exe", "/F"],  # noqa: S607
                             stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL,
                             check=False,
@@ -561,7 +558,7 @@ class BrowserBot:
                 for browser in browser_processes:
                     try:
                         subprocess.run(  # noqa: S603
-                            ["pkill", "-9", browser],
+                            ["pkill", "-9", browser],  # noqa: S607
                             stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL,
                             check=False,

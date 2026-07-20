@@ -152,7 +152,7 @@ class LyricsScraper:
         saved: list[Path] = []
         for anchor in links:
             title = anchor.get_text(strip=True)
-            href: str = anchor["href"]
+            href: str = str(anchor["href"])
             song_url = f"https://www.azlyrics.com{href}" if href.startswith("/") else href
             path = self._scrape_azlyrics_page(title, song_url, band_name)
             if path:
@@ -172,7 +172,7 @@ class LyricsScraper:
 
         soup = BeautifulSoup(resp.text, "html.parser")
         # AZLyrics places lyrics in a class-less, id-less div after the notice div
-        for div in soup.find_all("div", class_=None, id=None):
+        for div in soup.find_all("div"):
             text = div.get_text("\n").strip()
             if len(text) > 200 and "ringtone" not in text.lower():
                 return self._write_markdown(title, artist, text)

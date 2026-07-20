@@ -4,11 +4,11 @@ del /q %~dp0\build\*.*
 del /q %~dp0\dist\*.*
 
 cd %~dp0\
-pip uninstall apexmusic -y
+pip uninstall apexmusic -y 2>nul
+pip uninstall apexmusic -y 2>nul
 
 uv build
 
-REM for %%A in ("%~dp0\dist\*.tar.gz") do pip install %%~fA[dev] --force-reinstall
 for %%A in ("%~dp0\dist\*.tar.gz") do pip install %%~fA[dev]
 
 REM uv pip install . --system --force-reinstall
