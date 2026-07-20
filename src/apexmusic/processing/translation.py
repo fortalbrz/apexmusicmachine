@@ -139,7 +139,21 @@ class LyricsTranslationService:
             return ""
 
     def _generate_analysis(self, lyrics: str, title: str) -> str:
-        raise NotImplementedError
+        """Generate a two-paragraph professional analysis of *lyrics*.
+
+        Args:
+            lyrics: Raw song lyrics.
+            title: Song title for framing the analysis prompt.
+
+        Returns:
+            Analysis string, or ``""`` on LLM error.
+        """
+        prompt = _ANALYSIS_PROMPT.format(lyrics=lyrics, title=title)
+        try:
+            return self._create_chat().chat(prompt).strip()
+        except Exception:
+            logger.exception("Analysis generation failed")
+            return ""
 
     def _generate_social_post(self, lyrics: str, title: str) -> str:
         raise NotImplementedError

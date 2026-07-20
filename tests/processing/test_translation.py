@@ -77,3 +77,28 @@ class TestGenerateTitle:
         with patch.object(svc, "_create_chat", return_value=broken):
             result = svc._generate_title(SAMPLE_LYRICS)
         assert result == ""
+
+
+class TestGenerateAnalysis:
+    def test_returns_stripped_response(self):
+        svc = LyricsTranslationService(backend="ollama")
+        with patch.object(svc, "_create_chat", return_value=_mock_chat("  Para one.\n\nPara two.  ")):
+            result = svc._generate_analysis(SAMPLE_LYRICS, "Burning Star")
+        assert result == "Para one.\n\nPara two."
+
+    def test_prompt_contains_lyrics_and_title(self):
+        svc = LyricsTranslationService(backend="ollama")
+        mock = _mock_chat("analysis text")
+        with patch.object(svc, "_create_chat", return_value=mock):
+            svc._generate_analysis(SAMPLE_LYRICS, "Burning Star")
+        prompt = mock.chat.call_args[0][0]
+        assert "Burning Star" in prompt
+        assert "[Chorus]" in prompt
+
+    def test_returns_empty_string_on_llm_error(self):
+        svc = LyricsTranslationService(backend="ollama")
+        broken = MagicMock()
+        broken.chat.side_effect = RuntimeError("timeout")
+        with patch.object(svc, "_create_chat", return_value=broken):
+            result = svc._generate_analysis(SAMPLE_LYRICS, "Burning Star")
+        assert result == ""
