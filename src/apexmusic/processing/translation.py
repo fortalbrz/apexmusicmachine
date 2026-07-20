@@ -156,7 +156,21 @@ class LyricsTranslationService:
             return ""
 
     def _generate_social_post(self, lyrics: str, title: str) -> str:
-        raise NotImplementedError
+        """Write a Gen Z-style social media post for the music video release.
+
+        Args:
+            lyrics: Raw song lyrics.
+            title: Song title used in the post.
+
+        Returns:
+            Social media post string, or ``""`` on LLM error.
+        """
+        prompt = _SOCIAL_PROMPT.format(lyrics=lyrics, title=title)
+        try:
+            return self._create_chat().chat(prompt).strip()
+        except Exception:
+            logger.exception("Social post generation failed")
+            return ""
 
     def _translate_one(self, title: str, lyrics: str, analysis: str, brief: str, language: str) -> dict:
         raise NotImplementedError

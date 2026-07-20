@@ -76,7 +76,7 @@ class TestGenerateTitle:
         broken.chat.side_effect = RuntimeError("network error")
         with patch.object(svc, "_create_chat", return_value=broken):
             result = svc._generate_title(SAMPLE_LYRICS)
-        assert result == ""
+        assert not result
 
 
 class TestGenerateAnalysis:
@@ -101,4 +101,29 @@ class TestGenerateAnalysis:
         broken.chat.side_effect = RuntimeError("timeout")
         with patch.object(svc, "_create_chat", return_value=broken):
             result = svc._generate_analysis(SAMPLE_LYRICS, "Burning Star")
-        assert result == ""
+        assert not result
+
+
+class TestGenerateSocialPost:
+    def test_returns_stripped_response(self):
+        svc = LyricsTranslationService(backend="ollama")
+        with patch.object(svc, "_create_chat", return_value=_mock_chat("  omg this bops 🔥  ")):
+            result = svc._generate_social_post(SAMPLE_LYRICS, "Burning Star")
+        assert result == "omg this bops 🔥"
+
+    def test_prompt_contains_title_and_lyrics(self):
+        svc = LyricsTranslationService(backend="ollama")
+        mock = _mock_chat("social post")
+        with patch.object(svc, "_create_chat", return_value=mock):
+            svc._generate_social_post(SAMPLE_LYRICS, "Burning Star")
+        prompt = mock.chat.call_args[0][0]
+        assert "Burning Star" in prompt
+        assert "Burning like a star" in prompt
+
+    def test_returns_empty_string_on_llm_error(self):
+        svc = LyricsTranslationService(backend="ollama")
+        broken = MagicMock()
+        broken.chat.side_effect = ConnectionError("refused")
+        with patch.object(svc, "_create_chat", return_value=broken):
+            result = svc._generate_social_post(SAMPLE_LYRICS, "Burning Star")
+        assert not result
