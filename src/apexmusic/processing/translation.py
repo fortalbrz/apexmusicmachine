@@ -139,7 +139,17 @@ class LyricsTranslationService:
             Dict with keys ``title``, ``lyrics``, ``analysis``, ``brief``,
             and ``translations`` (list of per-language dicts, one per language).
         """
-        raise NotImplementedError
+        title = self._generate_title(lyrics)
+        analysis = self._generate_analysis(lyrics, title)
+        brief = self._generate_social_post(lyrics, title)
+        translations = [self._translate_one(title, lyrics, analysis, brief, lang) for lang in self.languages]
+        return {
+            "title": title,
+            "lyrics": lyrics,
+            "analysis": analysis,
+            "brief": brief,
+            "translations": translations,
+        }
 
     # ------------------------------------------------------------------
     # Private helpers

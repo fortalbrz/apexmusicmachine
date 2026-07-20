@@ -195,3 +195,57 @@ class TestTranslateOne:
             svc._translate_one("T", SAMPLE_LYRICS, "a", "b", "es")
             svc._translate_one("T", SAMPLE_LYRICS, "a", "b", "de")
         assert mock_factory.call_count == 2
+
+
+class TestProcess:
+    def _make_svc(self, languages=None):
+        return LyricsTranslationService(backend="ollama", languages=languages or ["es", "de"])
+
+    def _lang_entry(self, lang):
+        return {"language": lang, "title": "T", "lyrics": "L", "analysis": "A", "brief": "B"}
+
+    def test_returns_all_top_level_keys(self):
+        svc = self._make_svc(["es", "de"])
+        with (
+            patch.object(svc, "_generate_title", return_value="Burning Star"),
+            patch.object(svc, "_generate_analysis", return_value="Deep analysis."),
+            patch.object(svc, "_generate_social_post", return_value="omg this slaps"),
+            patch.object(svc, "_translate_one", side_effect=lambda _, __, ___, ____, lang: self._lang_entry(lang)),
+        ):
+            result = svc.process(SAMPLE_LYRICS)
+        assert set(result.keys()) == {"title", "lyrics", "analysis", "brief", "translations"}
+
+    def test_lyrics_passed_through_unchanged(self):
+        svc = self._make_svc(["es"])
+        with (
+            patch.object(svc, "_generate_title", return_value="T"),
+            patch.object(svc, "_generate_analysis", return_value="A"),
+            patch.object(svc, "_generate_social_post", return_value="B"),
+            patch.object(svc, "_translate_one", return_value=self._lang_entry("es")),
+        ):
+            result = svc.process(SAMPLE_LYRICS)
+        assert result["lyrics"] == SAMPLE_LYRICS
+
+    def test_one_translation_entry_per_language(self):
+        svc = self._make_svc(["es", "pt-BR", "de"])
+        with (
+            patch.object(svc, "_generate_title", return_value="T"),
+            patch.object(svc, "_generate_analysis", return_value="A"),
+            patch.object(svc, "_generate_social_post", return_value="B"),
+            patch.object(svc, "_translate_one", side_effect=lambda _, __, ___, ____, lang: self._lang_entry(lang)),
+        ):
+            result = svc.process(SAMPLE_LYRICS)
+        assert len(result["translations"]) == 3
+        assert [t["language"] for t in result["translations"]] == ["es", "pt-BR", "de"]
+
+    def test_failed_title_does_not_abort_remaining_fields(self):
+        svc = self._make_svc(["es"])
+        with (
+            patch.object(svc, "_generate_title", return_value=""),
+            patch.object(svc, "_generate_analysis", return_value="Real analysis."),
+            patch.object(svc, "_generate_social_post", return_value="post"),
+            patch.object(svc, "_translate_one", return_value=self._lang_entry("es")),
+        ):
+            result = svc.process(SAMPLE_LYRICS)
+        assert not result["title"]
+        assert result["analysis"] == "Real analysis."
