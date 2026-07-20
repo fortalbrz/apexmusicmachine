@@ -249,3 +249,26 @@ class TestProcess:
             result = svc.process(SAMPLE_LYRICS)
         assert not result["title"]
         assert result["analysis"] == "Real analysis."
+
+    def test_failed_language_does_not_abort_other_languages(self):
+        svc = self._make_svc(["es", "pt-BR", "de"])
+        failed = {"language": "pt-BR", "title": "", "lyrics": "", "analysis": "", "brief": ""}
+
+        def fake_translate(title, lyrics, analysis, brief, lang):
+            if lang == "pt-BR":
+                return failed
+            return self._lang_entry(lang)
+
+        with (
+            patch.object(svc, "_generate_title", return_value="T"),
+            patch.object(svc, "_generate_analysis", return_value="A"),
+            patch.object(svc, "_generate_social_post", return_value="B"),
+            patch.object(svc, "_translate_one", side_effect=fake_translate),
+        ):
+            result = svc.process(SAMPLE_LYRICS)
+
+        assert len(result["translations"]) == 3
+        pt_br = next(t for t in result["translations"] if t["language"] == "pt-BR")
+        assert not pt_br["title"]
+        es = next(t for t in result["translations"] if t["language"] == "es")
+        assert es["title"] == "T"
