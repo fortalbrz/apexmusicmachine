@@ -1,0 +1,135 @@
+"""Lyrics metadata and translation service using Ollama or Claude LLM backends."""
+
+import logging
+import os
+
+from apexmusic.constants import DEFAULT_CLAUDE_MODEL, DEFAULT_OLLAMA_MODEL
+from apexmusic.llm.chat import AbstractChat, ClaudeChat, OllamaChat
+
+logger = logging.getLogger(__name__)
+
+_DEFAULT_LANGUAGES = ["es", "pt-BR", "de"]
+
+_TITLE_PROMPT = """\
+Given the following song lyrics, create one impactful song title of five words or fewer.
+Prefer a phrase drawn from or inspired by the chorus.
+Output the title only — no explanation, no punctuation beyond the title itself.
+
+LYRICS:
+{lyrics}"""
+
+_ANALYSIS_PROMPT = """\
+You are a professional music critic writing for an industry briefing.
+Analyze the following song lyrics (titled "{title}") in exactly two paragraphs (no headers).
+Cover: musicality and sonic texture, lyrical craft and imagery, central themes,
+and psychological subtext or emotional arc. Be specific; avoid generic praise.
+
+LYRICS:
+{lyrics}"""
+
+_SOCIAL_PROMPT = """\
+Write a social media post announcing the music video release for the song titled "{title}".
+Use Gen Z internet culture style — fun, creative, current slang, high energy.
+One post only. No hashtag lists at the end.
+
+LYRICS:
+{lyrics}"""
+
+_TRANSLATION_PROMPT = """\
+Translate the four labeled fields below into {language}.
+Rules:
+- Use natural, colloquial language; adapt idioms and slang to the target culture.
+- For the LYRICS field: prioritize flow and rhythm so the lyrics can be sung to
+  the original melody. Match line lengths where possible.
+- CRITICAL: Keep ALL text inside parentheses (...) or brackets [...] completely
+  unchanged. These are production tags and must not be translated or altered.
+- For BRIEF: keep the Gen Z energy and style alive in the target language.
+
+Return your answer using exactly this format (preserve the labels):
+TITLE:
+<translated title>
+LYRICS:
+<translated lyrics>
+ANALYSIS:
+<translated analysis>
+BRIEF:
+<translated social post>
+
+--- SOURCE ---
+TITLE:
+{title}
+LYRICS:
+{lyrics}
+ANALYSIS:
+{analysis}
+BRIEF:
+{brief}"""
+
+
+class LyricsTranslationService:
+    """Generate title, analysis, social post, and translations for song lyrics.
+
+    Uses Ollama or Claude as the LLM backend. Each processing step runs in
+    an isolated chat session so failures are contained to individual fields.
+
+    Args:
+        backend: LLM backend — ``"ollama"`` (default) or ``"claude"``.
+            Falls back to the ``LLM_BACKEND`` environment variable.
+        model: Model name override. Falls back to ``OLLAMA_MODEL`` / ``CLAUDE_MODEL``
+            environment variables per backend.
+        languages: Target translation languages. Defaults to ``["es", "pt-BR", "de"]``.
+    """
+
+    def __init__(
+        self,
+        backend: str | None = None,
+        model: str | None = None,
+        languages: list[str] | None = None,
+    ) -> None:
+        self._backend = backend or os.environ.get("LLM_BACKEND", "ollama")
+        self._model = model
+        self.languages = languages if languages is not None else list(_DEFAULT_LANGUAGES)
+
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+
+    def process(self, lyrics: str) -> dict:
+        """Generate title, analysis, social post, and translations for *lyrics*.
+
+        Args:
+            lyrics: Raw song lyrics string.
+
+        Returns:
+            Dict with keys ``title``, ``lyrics``, ``analysis``, ``brief``,
+            and ``translations`` (list of per-language dicts, one per language).
+        """
+        raise NotImplementedError
+
+    # ------------------------------------------------------------------
+    # Private helpers
+    # ------------------------------------------------------------------
+
+    def _create_chat(self) -> AbstractChat:
+        """Instantiate a fresh LLM client for the configured backend.
+
+        Returns:
+            A new ``ClaudeChat`` or ``OllamaChat`` instance.
+        """
+        if self._backend == "claude":
+            model = self._model or os.environ.get("CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL)
+            return ClaudeChat(model=model)
+        model = self._model or os.environ.get("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL)
+        return OllamaChat(model=model)
+
+    def _generate_title(self, lyrics: str) -> str:
+        raise NotImplementedError
+
+    def _generate_analysis(self, lyrics: str, title: str) -> str:
+        raise NotImplementedError
+
+    def _generate_social_post(self, lyrics: str, title: str) -> str:
+        raise NotImplementedError
+
+    def _translate_one(self, title: str, lyrics: str, analysis: str, brief: str, language: str) -> dict:
+        raise NotImplementedError

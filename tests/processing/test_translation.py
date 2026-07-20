@@ -1,0 +1,54 @@
+"""Tests for LyricsTranslationService."""
+
+from unittest.mock import MagicMock, patch
+
+from apexmusic.processing.translation import LyricsTranslationService
+
+SAMPLE_LYRICS = """\
+[Verse]
+I walk alone in the dark
+[Chorus]
+(soft, breathy vocals)
+Burning like a star
+"""
+
+
+def _mock_chat(response: str = "mocked response") -> MagicMock:
+    chat = MagicMock()
+    chat.chat.return_value = response
+    return chat
+
+
+class TestConstructor:
+    def test_defaults(self):
+        svc = LyricsTranslationService()
+        assert svc._backend == "ollama"
+        assert svc._model is None
+        assert svc.languages == ["es", "pt-BR", "de"]
+
+    def test_custom_languages(self):
+        svc = LyricsTranslationService(languages=["fr", "ja"])
+        assert svc.languages == ["fr", "ja"]
+
+    def test_backend_claude(self):
+        svc = LyricsTranslationService(backend="claude")
+        assert svc._backend == "claude"
+
+    def test_backend_env_fallback(self, monkeypatch):
+        monkeypatch.setenv("LLM_BACKEND", "claude")
+        svc = LyricsTranslationService()
+        assert svc._backend == "claude"
+
+
+class TestCreateChat:
+    def test_creates_ollama_chat(self):
+        svc = LyricsTranslationService(backend="ollama")
+        with patch("apexmusic.processing.translation.OllamaChat") as mock_ollama:
+            svc._create_chat()
+            mock_ollama.assert_called_once()
+
+    def test_creates_claude_chat(self):
+        svc = LyricsTranslationService(backend="claude")
+        with patch("apexmusic.processing.translation.ClaudeChat") as mock_claude:
+            svc._create_chat()
+            mock_claude.assert_called_once()
