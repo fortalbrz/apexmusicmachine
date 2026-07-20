@@ -123,7 +123,20 @@ class LyricsTranslationService:
         return OllamaChat(model=model)
 
     def _generate_title(self, lyrics: str) -> str:
-        raise NotImplementedError
+        """Ask the LLM for an impactful song title drawn from *lyrics*.
+
+        Args:
+            lyrics: Raw song lyrics.
+
+        Returns:
+            Title string, or ``""`` on LLM error.
+        """
+        prompt = _TITLE_PROMPT.format(lyrics=lyrics)
+        try:
+            return self._create_chat().chat(prompt).strip()
+        except Exception:
+            logger.exception("Title generation failed")
+            return ""
 
     def _generate_analysis(self, lyrics: str, title: str) -> str:
         raise NotImplementedError
