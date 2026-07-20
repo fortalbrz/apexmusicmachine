@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
-from apexmusic.processing.translation import LyricsTranslationService
+from apexmusic.processing.translation import LyricsTranslationService, _parse_translation
 
 SAMPLE_LYRICS = """\
 [Verse]
@@ -127,3 +127,71 @@ class TestGenerateSocialPost:
         with patch.object(svc, "_create_chat", return_value=broken):
             result = svc._generate_social_post(SAMPLE_LYRICS, "Burning Star")
         assert not result
+
+
+class TestParseTranslation:
+    def test_all_fields_present(self):
+        raw = "TITLE:\nEl título\nLYRICS:\nLetra aquí\nANALYSIS:\nAnálisis\nBRIEF:\nPublicación"
+        result = _parse_translation(raw, "es")
+        assert result["language"] == "es"
+        assert result["title"] == "El título"
+        assert result["lyrics"] == "Letra aquí"
+        assert result["analysis"] == "Análisis"
+        assert result["brief"] == "Publicación"
+
+    def test_missing_label_returns_empty_string(self):
+        raw = "TITLE:\nEl título\nLYRICS:\nLetra"
+        result = _parse_translation(raw, "es")
+        assert not result["analysis"]
+        assert not result["brief"]
+
+    def test_preserves_multiline_lyrics(self):
+        raw = "TITLE:\nT\nLYRICS:\nLine one\nLine two\n[Chorus]\nANALYSIS:\nA\nBRIEF:\nB"
+        result = _parse_translation(raw, "de")
+        assert result["lyrics"] == "Line one\nLine two\n[Chorus]"
+
+
+class TestTranslateOne:
+    RAW_RESPONSE = (
+        "TITLE:\nEstrella en llamas\n"
+        "LYRICS:\n[Verse]\nCamino solo\n[Chorus]\n(soft, breathy vocals)\nArdiendo\n"
+        "ANALYSIS:\nAnálisis detallado\n"
+        "BRIEF:\nPublicación social"
+    )
+
+    def test_returns_parsed_dict(self):
+        svc = LyricsTranslationService(backend="ollama")
+        with patch.object(svc, "_create_chat", return_value=_mock_chat(self.RAW_RESPONSE)):
+            result = svc._translate_one("Burning Star", SAMPLE_LYRICS, "analysis", "brief", "es")
+        assert result["language"] == "es"
+        assert result["title"] == "Estrella en llamas"
+
+    def test_prompt_preserves_tags_unchanged(self):
+        svc = LyricsTranslationService(backend="ollama")
+        mock = _mock_chat(self.RAW_RESPONSE)
+        with patch.object(svc, "_create_chat", return_value=mock):
+            svc._translate_one("Burning Star", SAMPLE_LYRICS, "analysis", "brief", "es")
+        prompt = mock.chat.call_args[0][0]
+        assert "[Chorus]" in prompt
+        assert "(soft, breathy vocals)" in prompt
+
+    def test_returns_empty_fields_on_llm_error(self):
+        svc = LyricsTranslationService(backend="ollama")
+        broken = MagicMock()
+        broken.chat.side_effect = RuntimeError("timeout")
+        with patch.object(svc, "_create_chat", return_value=broken):
+            result = svc._translate_one("T", SAMPLE_LYRICS, "a", "b", "de")
+        assert result == {
+            "language": "de",
+            "title": "",
+            "lyrics": "",
+            "analysis": "",
+            "brief": "",
+        }
+
+    def test_fresh_chat_per_call(self):
+        svc = LyricsTranslationService(backend="ollama")
+        with patch.object(svc, "_create_chat", return_value=_mock_chat(self.RAW_RESPONSE)) as mock_factory:
+            svc._translate_one("T", SAMPLE_LYRICS, "a", "b", "es")
+            svc._translate_one("T", SAMPLE_LYRICS, "a", "b", "de")
+        assert mock_factory.call_count == 2

@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 
 from apexmusic.constants import DEFAULT_CLAUDE_MODEL, DEFAULT_OLLAMA_MODEL
 from apexmusic.llm.chat import AbstractChat, ClaudeChat, OllamaChat
@@ -64,6 +65,40 @@ ANALYSIS:
 {analysis}
 BRIEF:
 {brief}"""
+
+
+def _parse_translation(raw: str, language: str) -> dict:
+    """Extract labeled fields from the LLM translation response.
+
+    Uses a regex to locate ``TITLE:``, ``LYRICS:``, ``ANALYSIS:``, and ``BRIEF:``
+    labels that occupy their own line, then slices the text between consecutive
+    matches. Missing labels produce an empty string for that field.
+
+    Args:
+        raw: Raw LLM response text.
+        language: Language tag passed through to the result dict.
+
+    Returns:
+        Dict with keys ``language``, ``title``, ``lyrics``, ``analysis``, ``brief``.
+    """
+    labels = ["TITLE", "LYRICS", "ANALYSIS", "BRIEF"]
+    keys = ["title", "lyrics", "analysis", "brief"]
+    result: dict[str, str] = {
+        "language": language,
+        "title": "",
+        "lyrics": "",
+        "analysis": "",
+        "brief": "",
+    }
+    pattern = re.compile(r"^(" + "|".join(labels) + r"):\s*$", re.MULTILINE)
+    matches = list(pattern.finditer(raw))
+    for i, match in enumerate(matches):
+        label = match.group(1)
+        start = match.end()
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(raw)
+        key = keys[labels.index(label)]
+        result[key] = raw[start:end].strip()
+    return result
 
 
 class LyricsTranslationService:
@@ -173,4 +208,36 @@ class LyricsTranslationService:
             return ""
 
     def _translate_one(self, title: str, lyrics: str, analysis: str, brief: str, language: str) -> dict:
-        raise NotImplementedError
+        """Translate all four content fields into *language*.
+
+        Args:
+            title: English song title.
+            lyrics: English song lyrics; tags in ``(...)`` and ``[...]`` are preserved.
+            analysis: English analysis text.
+            brief: English social media post.
+            language: BCP-47 tag or description, e.g. ``"pt-BR"``.
+
+        Returns:
+            Dict with keys ``language``, ``title``, ``lyrics``, ``analysis``, ``brief``.
+            All content fields are ``""`` on LLM error.
+        """
+        prompt = _TRANSLATION_PROMPT.format(
+            language=language,
+            title=title,
+            lyrics=lyrics,
+            analysis=analysis,
+            brief=brief,
+        )
+        empty: dict[str, str] = {
+            "language": language,
+            "title": "",
+            "lyrics": "",
+            "analysis": "",
+            "brief": "",
+        }
+        try:
+            raw = self._create_chat().chat(prompt, max_tokens=4096)
+        except Exception:
+            logger.exception("Translation failed for language %s", language)
+            return empty
+        return {**empty, **_parse_translation(raw, language)}
