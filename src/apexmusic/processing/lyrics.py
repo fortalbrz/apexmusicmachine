@@ -12,6 +12,8 @@ from pathlib import Path
 
 import requests
 from bs4 import BeautifulSoup
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +25,26 @@ _HEADERS = {
     )
 }
 _GENIUS_API = "https://api.genius.com"
+_MAX_RETRIES = 5
+_BACKOFF_FACTOR = 3  # waits 3, 6, 12, 24, 48 s between retries
+
+
+def _make_session() -> requests.Session:
+    session = requests.Session()
+    session.headers.update(_HEADERS)
+    retry = Retry(
+        total=_MAX_RETRIES,
+        connect=_MAX_RETRIES,
+        read=_MAX_RETRIES,
+        backoff_factor=_BACKOFF_FACTOR,
+        status_forcelist=[429, 500, 502, 503, 504],
+        allowed_methods=["GET"],
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
 
 
 class LyricsScraper:
@@ -37,8 +59,7 @@ class LyricsScraper:
         self.output_dir = Path(output_dir)
         self.delay = delay
         self._token = os.environ.get("GENIUS_API_KEY", "")
-        self._session = requests.Session()
-        self._session.headers.update(_HEADERS)
+        self._session = _make_session()
 
     # ------------------------------------------------------------------
     # Public API
@@ -144,10 +165,18 @@ class LyricsScraper:
             resp.raise_for_status()
         except requests.RequestException:
             logger.exception("Failed to fetch AZLyrics page for '%s'", band_name)
-            return []
+            return self._download_lyricsovh(band_name)
+
+        if "request for access" in resp.text.lower():
+            logger.warning("AZLyrics is blocking requests — falling back to lyrics.ovh")
+            return self._download_lyricsovh(band_name)
 
         soup = BeautifulSoup(resp.text, "html.parser")
         links = [a for a in soup.find_all("a", href=True) if "/lyrics/" in a["href"]]
+
+        if not links:
+            logger.warning("No song links found on AZLyrics — falling back to lyrics.ovh")
+            return self._download_lyricsovh(band_name)
 
         saved: list[Path] = []
         for anchor in links:
@@ -178,6 +207,73 @@ class LyricsScraper:
                 return self._write_markdown(title, artist, text)
         logger.debug("Lyrics not found on AZLyrics for '%s'", title)
         return None
+
+    # ------------------------------------------------------------------
+    # lyrics.ovh fallback (free, no key required)
+    # ------------------------------------------------------------------
+
+    def _download_lyricsovh(self, band_name: str) -> list[Path]:
+        """Fetch lyrics via the free lyrics.ovh suggest + lyrics API."""
+        from urllib.parse import quote
+
+        suggest_url = f"https://api.lyrics.ovh/suggest/{quote(band_name)}"
+        saved: list[Path] = []
+        next_url: str | None = suggest_url
+
+        while next_url:
+            try:
+                resp = self._session.get(next_url, timeout=15)
+                resp.raise_for_status()
+            except requests.RequestException:
+                logger.exception("Failed to fetch lyrics.ovh suggestions for '%s'", band_name)
+                break
+
+            data = resp.json()
+            for song in data.get("data", []):
+                title = song.get("title", "")
+                artist = song.get("artist", {}).get("name", band_name)
+                if not title:
+                    continue
+                path = self._fetch_lyricsovh(title, artist, band_name)
+                if path:
+                    saved.append(path)
+                time.sleep(self.delay)
+
+            next_url = data.get("next")
+
+        return saved
+
+    def _fetch_lyricsovh(self, title: str, artist: str, band_name: str) -> Path | None:
+        """Fetch a single song's lyrics from lyrics.ovh and save as markdown."""
+        from urllib.parse import quote
+
+        url = f"https://api.lyrics.ovh/v1/{quote(artist)}/{quote(title)}"
+        for attempt in range(_MAX_RETRIES + 1):
+            try:
+                resp = self._session.get(url, timeout=15)
+                if resp.status_code == 404:
+                    logger.debug("Lyrics not found on lyrics.ovh for '%s'", title)
+                    return None
+                resp.raise_for_status()
+                break
+            except requests.exceptions.ConnectionError as exc:
+                if attempt == _MAX_RETRIES:
+                    logger.warning("Connection error fetching '%s' after %d retries: %s", title, _MAX_RETRIES, exc)
+                    return None
+                wait = _BACKOFF_FACTOR * (2**attempt)
+                logger.warning("Connection reset for '%s', retrying in %ds (attempt %d/%d)…", title, wait, attempt + 1, _MAX_RETRIES)
+                time.sleep(wait)
+                self._session = _make_session()  # fresh connection pool after a reset
+            except requests.RequestException as exc:
+                logger.warning("HTTP error fetching lyrics for '%s': %s", title, exc)
+                return None
+        else:
+            return None
+
+        lyrics = resp.json().get("lyrics", "").strip()
+        if not lyrics:
+            return None
+        return self._write_markdown(title, band_name, lyrics)
 
     # ------------------------------------------------------------------
     # Helpers

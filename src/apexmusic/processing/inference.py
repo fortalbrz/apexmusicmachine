@@ -8,10 +8,12 @@ import logging
 import os
 from pathlib import Path
 
+from apexmusic.constants import DEFAULT_OLLAMA_EMBEDDING, DEFAULT_OLLAMA_SERVER
+
 logger = logging.getLogger(__name__)
 
-_EMBED_MODEL = os.environ.get("OLLAMA_EMBED_MODEL", "nomic-embed-text")
-_OLLAMA_SERVER = os.environ.get("OLLAMA_SERVER", "http://localhost:11434")
+_EMBED_MODEL = os.environ.get("OLLAMA_EMBED_MODEL", DEFAULT_OLLAMA_EMBEDDING)
+_OLLAMA_SERVER = os.environ.get("OLLAMA_SERVER", DEFAULT_OLLAMA_SERVER)
 _COLLECTION = "lyrics"
 _MAX_CHUNK = 800
 _OVERLAP_LINES = 3

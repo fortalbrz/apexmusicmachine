@@ -22,7 +22,7 @@ classifiers = [
 ]
 dependencies = [
     # CLI
-    "typer[all]>=0.12.0",
+    "typer>=0.12.0",
     # AI / LLM
     "ollama>=0.6.0",
     # Image / video generation

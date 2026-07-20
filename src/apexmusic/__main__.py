@@ -25,7 +25,7 @@ import typer
 
 warnings.filterwarnings("ignore")
 
-from apexmusic.constants import DEFAULT_OLLAMA_MODEL  # noqa: E402
+from apexmusic.constants import DEFAULT_OLLAMA_MODEL, DEFAULT_OUTPUT_LYRICS_DIR, DEFAULT_SAMPLE_LYRICS_DIR, DEFAULT_VECTORDB_DIR  # noqa: E402
 
 logger = logging.getLogger(__name__)
 __all__ = ["app", "main"]
@@ -399,7 +399,7 @@ def _handle_test(verbose: bool = False) -> int:
     return 0
 
 
-def _handle_download_lyrics(band: str, output_dir: str = "D:\\dev\\boots", delay: float = 2) -> int:
+def _handle_download_lyrics(band: str, output_dir: str, delay: float) -> int:
     """Scrape and save all lyrics for *band* as markdown files.
 
     Args:
@@ -781,13 +781,15 @@ def download_lyrics_cmd(
     band: Annotated[str, typer.Argument(help="Band or artist name")],
     output_dir: Annotated[
         str, typer.Option("--output-dir", "-o", help="Output directory")
-    ] = "lyrics",
+    ] = DEFAULT_SAMPLE_LYRICS_DIR,
     delay: Annotated[float, typer.Option("--delay", help="Seconds between HTTP requests")] = 1.5,
 ) -> None:
     """Download all lyrics for a band and save as markdown files.
 
     Uses Genius API (``GENIUS_API_KEY`` env) or falls back to AZLyrics.
     """
+    if output_dir in {'', None}:
+        output_dir = DEFAULT_SAMPLE_LYRICS_DIR
     raise typer.Exit(code=_handle_download_lyrics(band=band, output_dir=output_dir, delay=delay))
 
 
@@ -796,10 +798,10 @@ def infer_lyrics_cmd(
     topic: Annotated[str, typer.Argument(help="Theme or topic for the new lyrics")],
     lyrics_dir: Annotated[
         str, typer.Option("--lyrics-dir", "-d", help="Directory with .md lyric files")
-    ] = "lyrics",
+    ] = DEFAULT_SAMPLE_LYRICS_DIR,
     db_path: Annotated[
         str, typer.Option("--db-path", help="ChromaDB storage directory")
-    ] = ".chromadb",
+    ] = DEFAULT_VECTORDB_DIR,
     model: Annotated[str | None, typer.Option("--model", help="Ollama model override")] = None,
     reindex: Annotated[bool, typer.Option("--reindex", help="Force re-index all lyrics")] = False,
     output: Annotated[
@@ -811,6 +813,13 @@ def infer_lyrics_cmd(
     Run ``download-lyrics`` first to populate the lyrics directory.
     Multiple lyric sets can coexist — index them all before inferring.
     """
+    if lyrics_dir in {'', None}:
+        lyrics_dir = DEFAULT_SAMPLE_LYRICS_DIR
+    if db_path in {'', None}:
+        db_path = DEFAULT_VECTORDB_DIR
+    if output in {'', None}:
+        output = DEFAULT_OUTPUT_LYRICS_DIR + "sample.txt"
+
     raise typer.Exit(
         code=_handle_infer_lyrics(
             topic=topic,

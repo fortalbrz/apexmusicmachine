@@ -2,3 +2,11 @@
 
 DEFAULT_OLLAMA_MODEL = "qwen3:8b"
 DEFAULT_OLLAMA_SERVER = "http://localhost:11434"
+
+DEFAULT_OLLAMA_EMBEDDING = "qwen3-embedding:4b"
+
+DEFAULT_SAMPLE_LYRICS_DIR = "d:\\dev\\bots\\apex\\lyrics"
+DEFAULT_VECTORDB_DIR = "d:\\dev\\bots\\apex\\.chromadb"
+
+DEFAULT_OUTPUT_DIR = "d:\\dev\\bots\\apex\\output\\"
+DEFAULT_OUTPUT_LYRICS_DIR = DEFAULT_OUTPUT_DIR + "lyrics\\"
