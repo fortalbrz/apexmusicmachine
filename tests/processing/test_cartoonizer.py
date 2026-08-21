@@ -311,7 +311,9 @@ class TestCartoonizerPipelineIntegration(unittest.TestCase):
             width=64, height=64, fps=30.0, total_frames=2, has_audio=True
         )
 
-        cfg = PipelineConfig(input_path="input.mp4", output_path="output.mp4")
+        cfg = PipelineConfig(
+            input_path="input.mp4", output_path="output.mp4", use_temporal_stabilization=False
+        )
         pipeline = CartoonizerPipeline(cfg)
 
         # Simula a chegada de um lote contendo 2 frames fictícios e término

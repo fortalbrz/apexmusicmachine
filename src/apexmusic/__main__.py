@@ -51,10 +51,11 @@ _state = _State()
 
 app = typer.Typer(
     name="apexmusic",
-    help="Apex Music Machine — AI Music with Soul",
+    help="Apex Music Machine - AI Music with Soul",
     no_args_is_help=True,
+    invoke_without_command=True,
     add_completion=True,
-    rich_markup_mode="rich",
+    rich_markup_mode="rich"
 )
 
 
@@ -63,14 +64,14 @@ def _configure(
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Enable verbose output")] = False,
     provider: Annotated[str, typer.Option("--provider", help="AI provider: ollama | claude")] = "ollama",
     model: Annotated[str, typer.Option("--model", help="AI model to use")] = DEFAULT_OLLAMA_MODEL,
-    version: Annotated[bool, typer.Option("--version", help="Print version and exit")] = False,
+    version: Annotated[bool, typer.Option("--version", help="Show version")] = False
 ) -> None:
     """Apex Music Machine — AI Music with Soul."""
     if version:
         from apexmusic import __version__
-
         typer.echo(f"apexmusic {__version__}")
-        raise typer.Exit
+        raise typer.Exit(code=0)
+
     _state.verbose = verbose
     _state.provider = provider
     _state.model = model
@@ -813,6 +814,13 @@ def _handle_pipeline(
 # Typer commands
 # ---------------------------------------------------------------------------
 
+@app.command("ver")
+def version_cmd() -> None:
+    """Show version."""
+    from apexmusic import __version__
+    typer.echo(f"apexmusic {__version__}")
+    raise typer.Exit(code=0)
+
 
 @app.command()
 def chat() -> None:
@@ -1002,9 +1010,12 @@ def generate_music_cmd(
 def cartoonize_video_cmd(
     input_file: Annotated[str, typer.Option("--input", "-i", help="Input video")] = "",
     output_file: Annotated[str, typer.Option("--output", "-o", help="Output video")] = "",
+    optical_flow: Annotated[bool, typer.Option("--optical_flow", help="Use optical flow")] = False,
 ) -> None:
     """Converts a video to cartoon."""
-    raise typer.Exit(code=_handle_cartoonize(input_path=input_file, output_path=output_file))
+    raise typer.Exit(code=_handle_cartoonize(input_path=input_file, 
+                                             output_path=output_file), 
+                                             optical_flow=optical_flow)
 
 
 @app.command("upload-youtube")

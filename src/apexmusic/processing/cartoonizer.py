@@ -18,6 +18,7 @@ Example:
 
 """
 import json
+import logging
 import shutil
 import subprocess  # noqa: S404
 import threading
@@ -32,6 +33,8 @@ from torchvision.models.optical_flow import Raft_Small_Weights, raft_small
 from tqdm import tqdm
 
 # import torchvision.transforms.functional as TF  # noqa: ERA001
+
+logger = logging.getLogger(__name__)
 
 @dataclass
 class VideoMetadata:
@@ -56,6 +59,7 @@ class PipelineConfig:
     use_fp16: bool = True
     use_hwaccel_decode: bool = True
     use_temporal_stabilization: bool = True
+    verbose: bool = False
 
 
 class SystemValidator:
@@ -340,13 +344,19 @@ class CartoonizerPipeline:
 
         try:
             while True:
+                if self.config.verbose:
+                    logger.info(" - get video frame")
                 batch = self.frame_queue.get()
                 if batch is None:
                     break
 
+                if self.config.verbose:
+                    logger.info(" - processinf frame")
                 # Inferência GAN otimizada
                 processed_bytes = self.engine.process_batch(batch)
 
+                if self.config.verbose:
+                    logger.info(" - writing frame")
                 # Escrita assíncrona no encoder
                 self.writer.write_bytes(processed_bytes)
 
@@ -356,6 +366,8 @@ class CartoonizerPipeline:
             pbar.close()
             self.reader.close()
             self.writer.close()
+            if self.config.verbose:
+                logger.info(" - pipeline finished")
 
 
 class FlowWarper(nn.Module):
@@ -460,7 +472,7 @@ class TemporalStabilizedAnimeGAN(nn.Module):
         raft_input_prev = (self.prev_orig_frame + 1.0) * 127.5
 
         # Dimensões para RAFT precisam ser múltiplos de 8
-        H, W = curr_orig_frame.shape[2:]
+        H, W = curr_orig_frame.shape[2:]  # noqa: N806
         pad_h = (8 - (H % 8)) % 8
         pad_w = (8 - (W % 8)) % 8
         if pad_h > 0 or pad_w > 0:
@@ -509,15 +521,15 @@ class TemporalAnimeGANEngine:
         self.device = torch.device("cuda")
         self.stream = torch.cuda.Stream()
 
+        # RAFT constrói sua grade de amostragem internamente em FP32; rodar o
+        # estabilizador em FP16 causa incompatibilidade de dtype no grid_sample
+        # (torch.cuda.HalfTensor vs torch.cuda.FloatTensor). Mantém FP32 aqui.
         self.stabilizer = TemporalStabilizedAnimeGAN(
             animegan_model_name=config.model_name,
             temporal_blend=0.75,         # 0.75 remove >95% do flickering de contornos
             occlusion_threshold=0.18,     # Sensibilidade a movimentos bruscos
             device="cuda",
         )
-
-        if config.use_fp16:
-            self.stabilizer.half()
 
     @torch.inference_mode()
     def process_frame(self, np_frame_rgb: np.ndarray) -> bytes:
@@ -526,9 +538,6 @@ class TemporalAnimeGANEngine:
             tensor = torch.from_numpy(np_frame_rgb).to(self.device, non_blocking=True)
             tensor = tensor.permute(2, 0, 1).unsqueeze(0).float()
             tensor = (tensor / 127.5) - 1.0
-
-            if self.config.use_fp16:
-                tensor = tensor.half()
 
             # Executa inferência estabilizada via Optical Flow
             stabilized_tensor = self.stabilizer.forward_frame(tensor)
@@ -540,20 +549,9 @@ class TemporalAnimeGANEngine:
 
             return output_tensor.cpu().numpy().tobytes()
 
-
-if __name__ == "__main__":
-    # Exemplo de configuração e execução
-    config = PipelineConfig(
-        input_path="input.mp4",
-        output_path="output_cartoon_hevc.mp4",
-        model_name="face_paint_512_v2",  # Opções: 'face_paint_512_v2', 'celeba_distill', 'paprika'
-        encoder_codec="hevc_nvenc",       # 'hevc_nvenc' (H.265 mais eficiente) ou 'h264_nvenc'
-        batch_size=8,                     # Ajuste conforme a VRAM disponível da GPU
-        cq=19,                            # 19 = visualmente idêntico ao original
-        preset="p4",                      # p4 = balanço ótimo de performance
-        use_fp16=True,                    # Precisão mista (FP16)
-        use_hwaccel_decode=True,          # Decodificação NVDEC na GPU
-    )
-
-    pipeline = CartoonizerPipeline(config)
-    pipeline.execute()
+    def process_batch(self, batch_frames: list) -> bytes:
+        """Itera frame-a-frame preservando o estado temporal entre chamadas."""
+        result = bytearray()
+        for frame in batch_frames:
+            result += self.process_frame(frame)
+        return bytes(result)

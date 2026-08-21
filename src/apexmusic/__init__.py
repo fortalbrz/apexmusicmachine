@@ -9,7 +9,12 @@ _ __ ___   _   _ ___ _  ___
 @author: Jorge Albuquerque
 @email: sonoriabr@gmail.com
 """
+import importlib.metadata
 
-__version__ = "0.1.0"
+from dotenv import load_dotenv
+
+__version__ = importlib.metadata.version("apexmusic")
 __author__ = "Jorge Albuquerque"
 __email__ = "sonoriabr@gmail.com"
+
+load_dotenv()  # noqa: RUF067
