@@ -55,6 +55,7 @@ class PipelineConfig:
     preset: str = "p4"                     # p1 (mais rápido) a p7 (máxima compressão)
     use_fp16: bool = True
     use_hwaccel_decode: bool = True
+    use_temporal_stabilization: bool = True
 
 
 class SystemValidator:
@@ -95,7 +96,8 @@ class MediaProbe:
             "-of", "json",
             file_path,
         ]
-        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
+        result = subprocess.run(cmd, stdout=subprocess.PIPE,  # noqa: S603, UP022
+            stderr=subprocess.PIPE, text=True, check=True)
         probe_data = json.loads(result.stdout)
         stream = probe_data["streams"][0]
 
@@ -169,7 +171,8 @@ class NVDECReader:
                     break
 
                 # Converte bytes brutos para array NumPy (RGB)
-                frame_np = np.frombuffer(raw_frame, dtype=np.uint8).reshape((self.meta.height, self.meta.width, 3))
+                frame_np = np.frombuffer(raw_frame, dtype=np.uint8).reshape(
+                    (self.meta.height, self.meta.width, 3))
                 batch.append(frame_np)
 
                 if len(batch) == self.config.batch_size:
@@ -320,7 +323,8 @@ class CartoonizerPipeline:
         self.frame_queue = Queue(maxsize=16)
 
         self.reader = NVDECReader(self.config, self.meta, self.frame_queue)
-        self.engine = AnimeGANEngine(self.config)
+        self.engine = TemporalAnimeGANEngine(config) \
+            if config.use_temporal_stabilization else AnimeGANEngine(config)
         self.writer = NVENCWriter(self.config, self.meta)
 
     def execute(self) -> None:

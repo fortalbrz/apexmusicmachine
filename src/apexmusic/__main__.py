@@ -23,8 +23,6 @@ from typing import Annotated
 
 import typer
 
-warnings.filterwarnings("ignore")
-
 from apexmusic.constants import (
     DEFAULT_OLLAMA_MODEL,
     DEFAULT_OUTPUT_LYRICS_DIR,
@@ -32,6 +30,7 @@ from apexmusic.constants import (
     DEFAULT_VECTORDB_DIR,
 )
 
+warnings.filterwarnings("ignore")
 logger = logging.getLogger(__name__)
 __all__ = ["app", "main"]
 
@@ -664,6 +663,29 @@ def _handle_upload_youtube(
     return 0
 
 
+def _handle_cartoonize(input_path: str, output_path: str,
+    optical_flow: bool = True):
+    """Convets a video to a cartoon.
+
+    Args:
+        input_path (str): Local path to the video file.
+        output_path (str): Local path to the cartoonized video file.
+        optical_flow (bool, optional): True to use temporal_stabilization. Defaults to True.
+
+    Returns:
+        Exit code.
+    """
+    from apexmusic.processing.cartoonizer import CartoonizerPipeline, PipelineConfig
+
+    typer.echo(f"Cartoonizing '{input_path}'…")
+    config = PipelineConfig(input_path=input_path,
+                            output_path=output_path,
+                            use_temporal_stabilization=optical_flow)
+    CartoonizerPipeline(config).execute()
+    typer.echo(f"Finished '{output_path}'…")
+    return 0
+
+
 def _handle_pipeline(
     band: str,
     topic: str,
@@ -692,7 +714,7 @@ def _handle_pipeline(
     Returns:
         Exit code.
     """
-    base = Path(output_dirclaro)
+    base = Path(output_dir)
     music_dir = base / "music"
     db_path = base / ".chromadb"
     lyrics_file = base / "generated_lyrics.txt"
@@ -974,6 +996,15 @@ def generate_music_cmd(
             api_url=api_url,
         )
     )
+
+
+@app.command("cartoon")
+def cartoonize_video_cmd(
+    input_file: Annotated[str, typer.Option("--input", "-i", help="Input video")] = "",
+    output_file: Annotated[str, typer.Option("--output", "-o", help="Output video")] = "",
+) -> None:
+    """Converts a video to cartoon."""
+    raise typer.Exit(code=_handle_cartoonize(input_path=input_file, output_path=output_file))
 
 
 @app.command("upload-youtube")

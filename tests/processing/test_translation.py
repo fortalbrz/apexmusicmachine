@@ -1,5 +1,7 @@
 """Tests for LyricsTranslationService."""
 
+import os
+import unittest
 from unittest.mock import MagicMock, patch
 
 from apexmusic.processing.translation import LyricsTranslationService, _parse_translation
@@ -19,28 +21,28 @@ def _mock_chat(response: str = "mocked response") -> MagicMock:
     return chat
 
 
-class TestConstructor:
+class TestConstructor(unittest.TestCase):
     def test_defaults(self):
         svc = LyricsTranslationService()
-        assert svc._backend == "ollama"
-        assert svc._model is None
-        assert svc.languages == ["es", "pt-BR", "de"]
+        self.assertEqual(svc._backend, "ollama")
+        self.assertIsNone(svc._model)
+        self.assertEqual(svc.languages, ["es", "pt-BR", "de"])
 
     def test_custom_languages(self):
         svc = LyricsTranslationService(languages=["fr", "ja"])
-        assert svc.languages == ["fr", "ja"]
+        self.assertEqual(svc.languages, ["fr", "ja"])
 
     def test_backend_claude(self):
         svc = LyricsTranslationService(backend="claude")
-        assert svc._backend == "claude"
+        self.assertEqual(svc._backend, "claude")
 
-    def test_backend_env_fallback(self, monkeypatch):
-        monkeypatch.setenv("LLM_BACKEND", "claude")
-        svc = LyricsTranslationService()
-        assert svc._backend == "claude"
+    def test_backend_env_fallback(self):
+        with patch.dict(os.environ, {"LLM_BACKEND": "claude"}):
+            svc = LyricsTranslationService()
+        self.assertEqual(svc._backend, "claude")
 
 
-class TestCreateChat:
+class TestCreateChat(unittest.TestCase):
     def test_creates_ollama_chat(self):
         svc = LyricsTranslationService(backend="ollama")
         with patch("apexmusic.processing.translation.OllamaChat") as mock_ollama:
@@ -54,12 +56,12 @@ class TestCreateChat:
             mock_claude.assert_called_once()
 
 
-class TestGenerateTitle:
+class TestGenerateTitle(unittest.TestCase):
     def test_returns_stripped_response(self):
         svc = LyricsTranslationService(backend="ollama")
         with patch.object(svc, "_create_chat", return_value=_mock_chat("  Burning Star  ")):
             result = svc._generate_title(SAMPLE_LYRICS)
-        assert result == "Burning Star"
+        self.assertEqual(result, "Burning Star")
 
     def test_prompt_contains_lyrics_tags(self):
         svc = LyricsTranslationService(backend="ollama")
@@ -67,8 +69,8 @@ class TestGenerateTitle:
         with patch.object(svc, "_create_chat", return_value=mock):
             svc._generate_title(SAMPLE_LYRICS)
         prompt = mock.chat.call_args[0][0]
-        assert "[Chorus]" in prompt
-        assert "(soft, breathy vocals)" in prompt
+        self.assertIn("[Chorus]", prompt)
+        self.assertIn("(soft, breathy vocals)", prompt)
 
     def test_returns_empty_string_on_llm_error(self):
         svc = LyricsTranslationService(backend="ollama")
@@ -76,15 +78,15 @@ class TestGenerateTitle:
         broken.chat.side_effect = RuntimeError("network error")
         with patch.object(svc, "_create_chat", return_value=broken):
             result = svc._generate_title(SAMPLE_LYRICS)
-        assert not result
+        self.assertEqual(result, "")
 
 
-class TestGenerateAnalysis:
+class TestGenerateAnalysis(unittest.TestCase):
     def test_returns_stripped_response(self):
         svc = LyricsTranslationService(backend="ollama")
         with patch.object(svc, "_create_chat", return_value=_mock_chat("  Para one.\n\nPara two.  ")):
             result = svc._generate_analysis(SAMPLE_LYRICS, "Burning Star")
-        assert result == "Para one.\n\nPara two."
+        self.assertEqual(result, "Para one.\n\nPara two.")
 
     def test_prompt_contains_lyrics_and_title(self):
         svc = LyricsTranslationService(backend="ollama")
@@ -92,8 +94,8 @@ class TestGenerateAnalysis:
         with patch.object(svc, "_create_chat", return_value=mock):
             svc._generate_analysis(SAMPLE_LYRICS, "Burning Star")
         prompt = mock.chat.call_args[0][0]
-        assert "Burning Star" in prompt
-        assert "[Chorus]" in prompt
+        self.assertIn("Burning Star", prompt)
+        self.assertIn("[Chorus]", prompt)
 
     def test_returns_empty_string_on_llm_error(self):
         svc = LyricsTranslationService(backend="ollama")
@@ -101,15 +103,15 @@ class TestGenerateAnalysis:
         broken.chat.side_effect = RuntimeError("timeout")
         with patch.object(svc, "_create_chat", return_value=broken):
             result = svc._generate_analysis(SAMPLE_LYRICS, "Burning Star")
-        assert not result
+        self.assertEqual(result, "")
 
 
-class TestGenerateSocialPost:
+class TestGenerateSocialPost(unittest.TestCase):
     def test_returns_stripped_response(self):
         svc = LyricsTranslationService(backend="ollama")
         with patch.object(svc, "_create_chat", return_value=_mock_chat("  omg this bops 🔥  ")):
             result = svc._generate_social_post(SAMPLE_LYRICS, "Burning Star")
-        assert result == "omg this bops 🔥"
+        self.assertEqual(result, "omg this bops 🔥")
 
     def test_prompt_contains_title_and_lyrics(self):
         svc = LyricsTranslationService(backend="ollama")
@@ -117,8 +119,8 @@ class TestGenerateSocialPost:
         with patch.object(svc, "_create_chat", return_value=mock):
             svc._generate_social_post(SAMPLE_LYRICS, "Burning Star")
         prompt = mock.chat.call_args[0][0]
-        assert "Burning Star" in prompt
-        assert "Burning like a star" in prompt
+        self.assertIn("Burning Star", prompt)
+        self.assertIn("Burning like a star", prompt)
 
     def test_returns_empty_string_on_llm_error(self):
         svc = LyricsTranslationService(backend="ollama")
@@ -126,32 +128,32 @@ class TestGenerateSocialPost:
         broken.chat.side_effect = ConnectionError("refused")
         with patch.object(svc, "_create_chat", return_value=broken):
             result = svc._generate_social_post(SAMPLE_LYRICS, "Burning Star")
-        assert not result
+        self.assertEqual(result, "")
 
 
-class TestParseTranslation:
+class TestParseTranslation(unittest.TestCase):
     def test_all_fields_present(self):
         raw = "TITLE:\nEl título\nLYRICS:\nLetra aquí\nANALYSIS:\nAnálisis\nBRIEF:\nPublicación"
         result = _parse_translation(raw, "es")
-        assert result["language"] == "es"
-        assert result["title"] == "El título"
-        assert result["lyrics"] == "Letra aquí"
-        assert result["analysis"] == "Análisis"
-        assert result["brief"] == "Publicación"
+        self.assertEqual(result["language"], "es")
+        self.assertEqual(result["title"], "El título")
+        self.assertEqual(result["lyrics"], "Letra aquí")
+        self.assertEqual(result["analysis"], "Análisis")
+        self.assertEqual(result["brief"], "Publicación")
 
     def test_missing_label_returns_empty_string(self):
         raw = "TITLE:\nEl título\nLYRICS:\nLetra"
         result = _parse_translation(raw, "es")
-        assert not result["analysis"]
-        assert not result["brief"]
+        self.assertEqual(result["analysis"], "")
+        self.assertEqual(result["brief"], "")
 
     def test_preserves_multiline_lyrics(self):
         raw = "TITLE:\nT\nLYRICS:\nLine one\nLine two\n[Chorus]\nANALYSIS:\nA\nBRIEF:\nB"
         result = _parse_translation(raw, "de")
-        assert result["lyrics"] == "Line one\nLine two\n[Chorus]"
+        self.assertEqual(result["lyrics"], "Line one\nLine two\n[Chorus]")
 
 
-class TestTranslateOne:
+class TestTranslateOne(unittest.TestCase):
     RAW_RESPONSE = (
         "TITLE:\nEstrella en llamas\n"
         "LYRICS:\n[Verse]\nCamino solo\n[Chorus]\n(soft, breathy vocals)\nArdiendo\n"
@@ -163,8 +165,8 @@ class TestTranslateOne:
         svc = LyricsTranslationService(backend="ollama")
         with patch.object(svc, "_create_chat", return_value=_mock_chat(self.RAW_RESPONSE)):
             result = svc._translate_one("Burning Star", SAMPLE_LYRICS, "analysis", "brief", "es")
-        assert result["language"] == "es"
-        assert result["title"] == "Estrella en llamas"
+        self.assertEqual(result["language"], "es")
+        self.assertEqual(result["title"], "Estrella en llamas")
 
     def test_prompt_preserves_tags_unchanged(self):
         svc = LyricsTranslationService(backend="ollama")
@@ -172,8 +174,8 @@ class TestTranslateOne:
         with patch.object(svc, "_create_chat", return_value=mock):
             svc._translate_one("Burning Star", SAMPLE_LYRICS, "analysis", "brief", "es")
         prompt = mock.chat.call_args[0][0]
-        assert "[Chorus]" in prompt
-        assert "(soft, breathy vocals)" in prompt
+        self.assertIn("[Chorus]", prompt)
+        self.assertIn("(soft, breathy vocals)", prompt)
 
     def test_returns_empty_fields_on_llm_error(self):
         svc = LyricsTranslationService(backend="ollama")
@@ -181,23 +183,23 @@ class TestTranslateOne:
         broken.chat.side_effect = RuntimeError("timeout")
         with patch.object(svc, "_create_chat", return_value=broken):
             result = svc._translate_one("T", SAMPLE_LYRICS, "a", "b", "de")
-        assert result == {
+        self.assertEqual(result, {
             "language": "de",
             "title": "",
             "lyrics": "",
             "analysis": "",
             "brief": "",
-        }
+        })
 
     def test_fresh_chat_per_call(self):
         svc = LyricsTranslationService(backend="ollama")
         with patch.object(svc, "_create_chat", return_value=_mock_chat(self.RAW_RESPONSE)) as mock_factory:
             svc._translate_one("T", SAMPLE_LYRICS, "a", "b", "es")
             svc._translate_one("T", SAMPLE_LYRICS, "a", "b", "de")
-        assert mock_factory.call_count == 2
+        self.assertEqual(mock_factory.call_count, 2)
 
 
-class TestProcess:
+class TestProcess(unittest.TestCase):
     def _make_svc(self, languages=None):
         return LyricsTranslationService(backend="ollama", languages=languages or ["es", "de"])
 
@@ -213,7 +215,7 @@ class TestProcess:
             patch.object(svc, "_translate_one", side_effect=lambda _, __, ___, ____, lang: self._lang_entry(lang)),
         ):
             result = svc.process(SAMPLE_LYRICS)
-        assert set(result.keys()) == {"title", "lyrics", "analysis", "brief", "translations"}
+        self.assertEqual(set(result.keys()), {"title", "lyrics", "analysis", "brief", "translations"})
 
     def test_lyrics_passed_through_unchanged(self):
         svc = self._make_svc(["es"])
@@ -224,7 +226,7 @@ class TestProcess:
             patch.object(svc, "_translate_one", return_value=self._lang_entry("es")),
         ):
             result = svc.process(SAMPLE_LYRICS)
-        assert result["lyrics"] == SAMPLE_LYRICS
+        self.assertEqual(result["lyrics"], SAMPLE_LYRICS)
 
     def test_one_translation_entry_per_language(self):
         svc = self._make_svc(["es", "pt-BR", "de"])
@@ -235,8 +237,8 @@ class TestProcess:
             patch.object(svc, "_translate_one", side_effect=lambda _, __, ___, ____, lang: self._lang_entry(lang)),
         ):
             result = svc.process(SAMPLE_LYRICS)
-        assert len(result["translations"]) == 3
-        assert [t["language"] for t in result["translations"]] == ["es", "pt-BR", "de"]
+        self.assertEqual(len(result["translations"]), 3)
+        self.assertEqual([t["language"] for t in result["translations"]], ["es", "pt-BR", "de"])
 
     def test_failed_title_does_not_abort_remaining_fields(self):
         svc = self._make_svc(["es"])
@@ -247,8 +249,8 @@ class TestProcess:
             patch.object(svc, "_translate_one", return_value=self._lang_entry("es")),
         ):
             result = svc.process(SAMPLE_LYRICS)
-        assert not result["title"]
-        assert result["analysis"] == "Real analysis."
+        self.assertEqual(result["title"], "")
+        self.assertEqual(result["analysis"], "Real analysis.")
 
     def test_failed_language_does_not_abort_other_languages(self):
         svc = self._make_svc(["es", "pt-BR", "de"])
@@ -267,8 +269,12 @@ class TestProcess:
         ):
             result = svc.process(SAMPLE_LYRICS)
 
-        assert len(result["translations"]) == 3
+        self.assertEqual(len(result["translations"]), 3)
         pt_br = next(t for t in result["translations"] if t["language"] == "pt-BR")
-        assert not pt_br["title"]
+        self.assertEqual(pt_br["title"], "")
         es = next(t for t in result["translations"] if t["language"] == "es")
-        assert es["title"] == "T"
+        self.assertEqual(es["title"], "T")
+
+
+if __name__ == "__main__":
+    unittest.main()

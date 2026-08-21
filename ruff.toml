@@ -134,11 +134,14 @@ ignore = [
 [lint.per-file-ignores]
 "__init__.py" = ["F401", "F403"] # Allow unused imports and star imports in init files
 "tests/**/*.py" = [
+    "PT009",  # unittest.TestCase assertion methods (assertEqual, assertIn, etc.)
+    "PT027",  # assertRaises allowed in unittest.TestCase
     "S101",   # Allow assert statements in tests
     "S105",   # Allow hardcoded passwords/tokens in test files
     "S106",   # Allow hardcoded password arguments in test setup
     "S108",   # Allow /tmp paths in test fixtures
     "ARG001", # Allow unused arguments in test functions (fixtures)
+    "ARG002", # Allow unused arguments in test methods (@patch injected mocks)
     "D101",   # Test class docstrings optional
     "D102",   # Test method docstrings optional
     "D103",   # Test function/fixture docstrings optional
