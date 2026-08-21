@@ -48,9 +48,7 @@ class TestImageGenerator(unittest.TestCase):
         """Test ImageGenerator with custom parameters."""
         with (
             patch("apexmusic.llm.image.StableDiffusionPipeline.from_pretrained") as mock_txt2img,
-            patch(
-                "apexmusic.llm.image.StableDiffusionImg2ImgPipeline.from_pretrained"
-            ) as mock_img2img,
+            patch("apexmusic.llm.image.StableDiffusionImg2ImgPipeline.from_pretrained") as mock_img2img,
         ):
             mock_txt2img.return_value = MagicMock()
             mock_img2img.return_value = MagicMock()
@@ -148,9 +146,7 @@ class TestImageGenerator(unittest.TestCase):
 
         ref_image = Image.new("RGB", (512, 512), color="red")
 
-        result = self.generator.generate_from_reference(
-            prompt="Transform this image", reference_image=ref_image
-        )
+        result = self.generator.generate_from_reference(prompt="Transform this image", reference_image=ref_image)
 
         assert len(result) == 1
         assert isinstance(result[0], Image.Image)
@@ -185,9 +181,7 @@ class TestImageGenerator(unittest.TestCase):
 
         ref_images: list[str | Path | Image.Image] = [Image.new("RGB", (512, 512)), Image.new("RGB", (512, 512))]
 
-        result = self.generator.generate(
-            prompt="Transform these images", reference_images=ref_images
-        )
+        result = self.generator.generate(prompt="Transform these images", reference_images=ref_images)
 
         # Should generate one image per reference
         assert len(result) == 2
@@ -236,9 +230,7 @@ class TestVideoGenerator(unittest.TestCase):
         mock_frames = [Image.new("RGB", (576, 320)) for _ in range(16)]
         self.mock_pipeline.return_value = MagicMock(frames=[mock_frames])
 
-        result = self.generator.generate_from_prompt(
-            prompt="A moving scene", num_frames=16, num_inference_steps=25
-        )
+        result = self.generator.generate_from_prompt(prompt="A moving scene", num_frames=16, num_inference_steps=25)
 
         assert len(result) == 16
         assert isinstance(result[0], Image.Image)
@@ -342,9 +334,7 @@ class TestVideoGenerator(unittest.TestCase):
             audio_path.touch()
 
             with patch("subprocess.run") as mock_run:
-                self.generator.frames_to_video(
-                    frames=frames, output_path=output_path, fps=8, audio_path=audio_path
-                )
+                self.generator.frames_to_video(frames=frames, output_path=output_path, fps=8, audio_path=audio_path)
 
                 # Verify subprocess was called
                 mock_run.assert_called_once()
@@ -353,7 +343,6 @@ class TestVideoGenerator(unittest.TestCase):
                 # Verify audio parameters are in command
                 assert "-i" in call_args
                 assert str(audio_path) in call_args
-
 
     def test_enable_attention_slicing_not_supported(self):
         """Test VideoGenerator when pipeline doesn't support attention slicing."""
@@ -369,6 +358,7 @@ class TestVideoGenerator(unittest.TestCase):
     def test_generate_from_prompt_tensor_frames(self):
         """Test video generation when pipeline returns tensor frames."""
         import torch
+
         tensor_frames = torch.zeros(4, 8, 8, 3)
         self.mock_pipeline.return_value = MagicMock(frames=[tensor_frames])
 
@@ -386,14 +376,13 @@ class TestVideoGenerator(unittest.TestCase):
             ref_path = Path(temp_dir) / "ref.png"
             Image.new("RGB", (100, 100)).save(str(ref_path))
 
-            result = self.generator.generate_with_reference(
-                prompt="A scene", reference_image=str(ref_path)
-            )
+            result = self.generator.generate_with_reference(prompt="A scene", reference_image=str(ref_path))
             assert len(result) == 4
 
     def test_generate_with_reference_tensor_frames(self):
         """Test reference image generation when pipeline returns tensor frames."""
         import torch
+
         tensor_frames = torch.zeros(4, 8, 8, 3)
         self.mock_pipeline.return_value = MagicMock(frames=[tensor_frames])
 

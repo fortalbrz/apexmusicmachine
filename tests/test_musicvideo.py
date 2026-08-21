@@ -11,13 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from apexmusic.llm.musicvideo import (
-    MusicAnalysis,
-    MusicSection,
-    MusicVideoDirector,
-    Scene,
-    VideoConceptPlan,
-)
+from apexmusic.llm.musicvideo import MusicAnalysis, MusicSection, MusicVideoDirector, Scene, VideoConceptPlan
 
 
 @pytest.fixture
@@ -79,9 +73,7 @@ class TestParseJsonResponse:
 
 class TestParseSections:
     def test_parse_sections_with_content(self, director):
-        director.lyrics = (
-            "[intro] Intro lyrics here [verse] Verse lyrics here [chorus] Chorus lyrics"
-        )
+        director.lyrics = "[intro] Intro lyrics here [verse] Verse lyrics here [chorus] Chorus lyrics"
         director._parse_sections()
         assert len(director.sections) == 3
         assert director.sections[0]["name"] == "intro"

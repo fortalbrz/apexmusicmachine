@@ -122,7 +122,8 @@ class LyricsTranslationService:
         languages: list[str] | None = None,
     ) -> None:
         self._backend = backend or os.environ.get("LLM_BACKEND", "ollama")
-        self._model = model
+        self._model = model or (DEFAULT_CLAUDE_MODEL if self._backend == 'claude' 
+            else DEFAULT_OLLAMA_MODEL)
         self.languages = languages if languages is not None else list(_DEFAULT_LANGUAGES)
 
     # ------------------------------------------------------------------

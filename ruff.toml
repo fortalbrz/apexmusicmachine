@@ -2,7 +2,7 @@
 # Global Settings
 # ==============================================================================
 target-version = "py312" # Set your minimum Python version
-line-length = 100        # Standard modern line length (often chosen between 88 and 120)
+line-length = 120        # Standard modern line length (often chosen between 88 and 120)
 show-fixes = true        # Explain what was automatically fixed
 
 # Files and directories to exclude from analysis

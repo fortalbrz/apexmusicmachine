@@ -25,7 +25,12 @@ import typer
 
 warnings.filterwarnings("ignore")
 
-from apexmusic.constants import DEFAULT_OLLAMA_MODEL, DEFAULT_OUTPUT_LYRICS_DIR, DEFAULT_SAMPLE_LYRICS_DIR, DEFAULT_VECTORDB_DIR  # noqa: E402
+from apexmusic.constants import (
+    DEFAULT_OLLAMA_MODEL,
+    DEFAULT_OUTPUT_LYRICS_DIR,
+    DEFAULT_SAMPLE_LYRICS_DIR,
+    DEFAULT_VECTORDB_DIR,
+)
 
 logger = logging.getLogger(__name__)
 __all__ = ["app", "main"]
@@ -57,9 +62,7 @@ app = typer.Typer(
 @app.callback()
 def _configure(
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Enable verbose output")] = False,
-    provider: Annotated[
-        str, typer.Option("--provider", help="AI provider: ollama | claude")
-    ] = "ollama",
+    provider: Annotated[str, typer.Option("--provider", help="AI provider: ollama | claude")] = "ollama",
     model: Annotated[str, typer.Option("--model", help="AI model to use")] = DEFAULT_OLLAMA_MODEL,
     version: Annotated[bool, typer.Option("--version", help="Print version and exit")] = False,
 ) -> None:
@@ -426,16 +429,18 @@ def _handle_infer_lyrics(
     model: str | None,
     reindex: bool,
     output_file: str,
+    backend: str | None = None,
 ) -> int:
-    """Generate new lyrics via ChromaDB + Ollama RAG.
+    """Generate new lyrics via ChromaDB + Ollama/Claude RAG.
 
     Args:
         topic: Theme or description for the new song.
         lyrics_dir: Folder containing indexed ``.md`` lyric files.
         db_path: ChromaDB storage directory.
-        model: Ollama model override.
+        model: Model override (Ollama model or Claude model ID).
         reindex: Force re-embedding of all lyrics.
         output_file: Write generated lyrics here (stdout if empty).
+        backend: LLM backend — ``"ollama"`` or ``"claude"``.
 
     Returns:
         Exit code.
@@ -455,7 +460,7 @@ def _handle_infer_lyrics(
 
     typer.echo(f"Generating lyrics about: {topic}")
     try:
-        lyrics = engine.generate(topic=topic, model=model)
+        lyrics = engine.generate(topic=topic, model=model, backend=backend)
     except RuntimeError:
         logger.exception("Lyric generation failed.")
         return 1
@@ -465,6 +470,72 @@ def _handle_infer_lyrics(
         typer.echo(f"Lyrics saved to {output_file}")
     else:
         typer.echo("\n" + lyrics)
+    return 0
+
+
+def _handle_new_lyrics_data(
+    topic: str,
+    lyrics_dir: str,
+    db_path: str,
+    model: str | None,
+    reindex: bool,
+    output_path: str,
+    backend: str | None = None,
+) -> int:
+    """Generate new lyrics via ChromaDB + Ollama/Claude RAG (with translations).
+
+    Args:
+        topic: Theme or description for the new song.
+        lyrics_dir: Folder containing indexed ``.md`` lyric files.
+        db_path: ChromaDB storage directory.
+        model: Model override (Ollama model or Claude model ID).
+        reindex: Force re-embedding of all lyrics.
+        output_path: Write generated lyrics here (stdout if empty).
+        backend: LLM backend — ``"ollama"`` or ``"claude"``.
+
+    Returns:
+        Exit code.
+    """
+    from apexmusic.processing.inference import LyricInferenceEngine
+
+    engine = LyricInferenceEngine(lyrics_dir=lyrics_dir, db_path=db_path)
+
+    typer.echo("Indexing lyrics…")
+    indexed = engine.index_lyrics(force=reindex)
+    total = engine._collection.count()
+    if total == 0:
+        logger.error("No lyrics indexed. Run 'download-lyrics' first.")
+        return 1
+    if indexed:
+        typer.echo(f"Indexed {indexed} new song(s) ({total} total chunks).")
+
+    typer.echo(f"Generating lyrics about: {topic}")
+    try:
+        lyrics = engine.generate(topic=topic, model=model, backend=backend)
+    except RuntimeError:
+        logger.exception("Lyric generation failed.")
+        return 1
+
+    translator = LyricInferenceEngine(backend=backend, model=model)
+
+    typer.echo("translating lyrics")
+    try:
+        data = translator.process(lyrics=lyrics)
+    except RuntimeError:
+        logger.exception("Lyric translation failed.")
+        return 1
+
+    typer.echo("encoding json data")
+    import json
+    json_data = json.dump(data, indent=4, ensure_ascii=False)
+
+    if output_path:
+        filename = data.get('title', 'sample').replace(' ', '_')
+        filepath = Path(output_path, filename).with_suffix('.json')
+        filepath.write_text(json_data, encoding="utf-8")
+        typer.echo(f"Lyrics data saved to {filepath}")
+    else:
+        typer.echo("\n" + json_data)
     return 0
 
 
@@ -621,7 +692,7 @@ def _handle_pipeline(
     Returns:
         Exit code.
     """
-    base = Path(output_dir)
+    base = Path(output_dirclaro)
     music_dir = base / "music"
     db_path = base / ".chromadb"
     lyrics_file = base / "generated_lyrics.txt"
@@ -696,17 +767,12 @@ def _handle_pipeline(
         if not skip_upload:
             typer.echo(f"\n[5/5] Uploading to YouTube (privacy={privacy})…")
             client_secret = os.environ.get("YOUTUBE_CLIENT_SECRET", "client_secret.json")
-            tag_list = [band, "AI music", "generated"] + [
-                s.strip() for s in style.split(",") if s.strip()
-            ]
+            tag_list = [band, "AI music", "generated"] + [s.strip() for s in style.split(",") if s.strip()]
             _pipeline_step(
                 _handle_upload_youtube(
                     video_path=str(video_file),
                     title=song_title,
-                    description=(
-                        f"Generated by Apex Music Machine\n"
-                        f"Band: {band}\nStyle: {style}\nTheme: {topic}"
-                    ),
+                    description=(f"Generated by Apex Music Machine\nBand: {band}\nStyle: {style}\nTheme: {topic}"),
                     tags=tag_list,
                     privacy=privacy,
                     oauth_file=client_secret,
@@ -762,9 +828,7 @@ def video(
 
 @app.command()
 def bots(
-    urls_file: Annotated[
-        str, typer.Option("--urls-file", "-u", help="Override path to URL list")
-    ] = "",
+    urls_file: Annotated[str, typer.Option("--urls-file", "-u", help="Override path to URL list")] = "",
 ) -> None:
     """Run browser bots to visit music streaming URLs."""
     raise typer.Exit(code=_handle_bots(verbose=_state.verbose, urls_file=urls_file))
@@ -779,16 +843,14 @@ def test() -> None:
 @app.command("download-lyrics")
 def download_lyrics_cmd(
     band: Annotated[str, typer.Argument(help="Band or artist name")],
-    output_dir: Annotated[
-        str, typer.Option("--output-dir", "-o", help="Output directory")
-    ] = DEFAULT_SAMPLE_LYRICS_DIR,
+    output_dir: Annotated[str, typer.Option("--output-dir", "-o", help="Output directory")] = DEFAULT_SAMPLE_LYRICS_DIR,
     delay: Annotated[float, typer.Option("--delay", help="Seconds between HTTP requests")] = 1.5,
 ) -> None:
     """Download all lyrics for a band and save as markdown files.
 
     Uses Genius API (``GENIUS_API_KEY`` env) or falls back to AZLyrics.
     """
-    if output_dir in {'', None}:
+    if output_dir in {"", None}:
         output_dir = DEFAULT_SAMPLE_LYRICS_DIR
     raise typer.Exit(code=_handle_download_lyrics(band=band, output_dir=output_dir, delay=delay))
 
@@ -799,25 +861,27 @@ def infer_lyrics_cmd(
     lyrics_dir: Annotated[
         str, typer.Option("--lyrics-dir", "-d", help="Directory with .md lyric files")
     ] = DEFAULT_SAMPLE_LYRICS_DIR,
-    db_path: Annotated[
-        str, typer.Option("--db-path", help="ChromaDB storage directory")
-    ] = DEFAULT_VECTORDB_DIR,
-    model: Annotated[str | None, typer.Option("--model", help="Ollama model override")] = None,
+    db_path: Annotated[str, typer.Option("--db-path", help="ChromaDB storage directory")] = DEFAULT_VECTORDB_DIR,
+    model: Annotated[
+        str | None, typer.Option("--model", help="Model override (Ollama model or Claude model ID)")
+    ] = None,
     reindex: Annotated[bool, typer.Option("--reindex", help="Force re-index all lyrics")] = False,
-    output: Annotated[
-        str, typer.Option("--output", "-o", help="Save generated lyrics to this file")
-    ] = "",
+    output: Annotated[str, typer.Option("--output", "-o", help="Save generated lyrics to this file")] = "",
+    backend: Annotated[
+        str | None, typer.Option("--backend", "-b", help="LLM backend: ollama (default) or claude")
+    ] = None,
 ) -> None:
-    """Generate new lyrics via RAG (ChromaDB + Ollama).
+    """Generate new lyrics via RAG (ChromaDB + Ollama or Claude).
 
     Run ``download-lyrics`` first to populate the lyrics directory.
     Multiple lyric sets can coexist — index them all before inferring.
+    Use ``--backend claude`` with ``ANTHROPIC_API_KEY`` set to use Claude instead of Ollama.
     """
-    if lyrics_dir in {'', None}:
+    if lyrics_dir in {"", None}:
         lyrics_dir = DEFAULT_SAMPLE_LYRICS_DIR
-    if db_path in {'', None}:
+    if db_path in {"", None}:
         db_path = DEFAULT_VECTORDB_DIR
-    if output in {'', None}:
+    if output in {"", None}:
         output = DEFAULT_OUTPUT_LYRICS_DIR + "sample.txt"
 
     raise typer.Exit(
@@ -828,9 +892,52 @@ def infer_lyrics_cmd(
             model=model,
             reindex=reindex,
             output_file=output,
+            backend=backend,
         )
     )
 
+
+@app.command("lyrics")
+def new_lyrics_cmd(
+    topic: Annotated[str, typer.Argument(help="Theme or topic for the new lyrics")],
+    lyrics_dir: Annotated[
+        str, typer.Option("--lyrics-dir", "-d", help="Directory with .md lyric files")
+    ] = DEFAULT_SAMPLE_LYRICS_DIR,
+    db_path: Annotated[str, typer.Option("--db-path", help="ChromaDB storage directory")] = DEFAULT_VECTORDB_DIR,
+    model: Annotated[
+        str | None, typer.Option("--model", help="Model override (Ollama model or Claude model ID)")
+    ] = None,
+    reindex: Annotated[bool, typer.Option("--reindex", help="Force re-index all lyrics")] = False,
+    output: Annotated[str, typer.Option("--output", "-o",
+        help="Save generated lyrics to this áth")] = "",
+    backend: Annotated[
+        str | None, typer.Option("--backend", "-b", help="LLM backend: ollama or claude (default)")
+    ] = 'claude',
+) -> None:
+    """Generate new lyrics via RAG (ChromaDB + Ollama or Claude).
+
+    Run ``download-lyrics`` first to populate the lyrics directory.
+    Multiple lyric sets can coexist — index them all before inferring.
+    Use ``--backend claude`` with ``ANTHROPIC_API_KEY`` set to use Claude instead of Ollama.
+    """
+    if lyrics_dir in {"", None}:
+        lyrics_dir = DEFAULT_SAMPLE_LYRICS_DIR
+    if db_path in {"", None}:
+        db_path = DEFAULT_VECTORDB_DIR
+    if output in {"", None}:
+        output = DEFAULT_OUTPUT_LYRICS_DIR
+
+    raise typer.Exit(
+        code=_handle_new_lyrics_data(
+            topic=topic,
+            lyrics_dir=lyrics_dir,
+            db_path=db_path,
+            model=model,
+            reindex=reindex,
+            output_path=output,
+            backend=backend,
+        )
+    )
 
 @app.command("suno-gateway")
 def suno_gateway_cmd(
@@ -847,16 +954,10 @@ def suno_gateway_cmd(
 @app.command("generate-music")
 def generate_music_cmd(
     prompt: Annotated[str, typer.Argument(help="Music style / description prompt")],
-    lyrics_file: Annotated[
-        str, typer.Option("--lyrics-file", "-l", help="Lyrics file to embed")
-    ] = "",
+    lyrics_file: Annotated[str, typer.Option("--lyrics-file", "-l", help="Lyrics file to embed")] = "",
     title: Annotated[str, typer.Option("--title", "-t", help="Song title")] = "Generated Song",
-    style: Annotated[
-        str, typer.Option("--style", "-s", help="Suno style tags (comma-separated)")
-    ] = "",
-    output_dir: Annotated[
-        str, typer.Option("--output-dir", "-o", help="Directory for MP3 files")
-    ] = "output/music",
+    style: Annotated[str, typer.Option("--style", "-s", help="Suno style tags (comma-separated)")] = "",
+    output_dir: Annotated[str, typer.Option("--output-dir", "-o", help="Directory for MP3 files")] = "output/music",
     api_url: Annotated[str, typer.Option("--api-url", help="Suno gateway URL override")] = "",
 ) -> None:
     """Generate a music track via the Suno Docker gateway.
@@ -878,14 +979,10 @@ def generate_music_cmd(
 @app.command("upload-youtube")
 def upload_youtube_cmd(
     video_path: Annotated[str, typer.Argument(help="Path to the video file")],
-    title: Annotated[
-        str, typer.Option("--title", "-t", help="Video title (defaults to filename)")
-    ] = "",
+    title: Annotated[str, typer.Option("--title", "-t", help="Video title (defaults to filename)")] = "",
     description: Annotated[str, typer.Option("--description", "-d", help="Video description")] = "",
     tags: Annotated[str, typer.Option("--tags", help="Comma-separated keyword tags")] = "",
-    privacy: Annotated[
-        str, typer.Option("--privacy", help="public | unlisted | private")
-    ] = "public",
+    privacy: Annotated[str, typer.Option("--privacy", help="public | unlisted | private")] = "public",
     oauth_file: Annotated[
         str,
         typer.Option("--oauth-file", help="Path to OAuth client secret JSON"),
@@ -911,22 +1008,12 @@ def upload_youtube_cmd(
 @app.command()
 def pipeline(
     band: Annotated[str, typer.Argument(help="Band name whose lyrics are the style source")],
-    topic: Annotated[
-        str, typer.Option("--topic", help="Theme for the generated song")
-    ] = "dark metal journey",
-    style: Annotated[
-        str, typer.Option("--style", help="Suno style tags")
-    ] = "dark metal, aggressive, atmospheric",
-    output_dir: Annotated[
-        str, typer.Option("--output-dir", "-o", help="Base output directory")
-    ] = "output",
+    topic: Annotated[str, typer.Option("--topic", help="Theme for the generated song")] = "dark metal journey",
+    style: Annotated[str, typer.Option("--style", help="Suno style tags")] = "dark metal, aggressive, atmospheric",
+    output_dir: Annotated[str, typer.Option("--output-dir", "-o", help="Base output directory")] = "output",
     privacy: Annotated[str, typer.Option("--privacy", help="YouTube privacy setting")] = "public",
-    lyrics_dir: Annotated[
-        str, typer.Option("--lyrics-dir", help="Directory with indexed lyrics")
-    ] = "lyrics",
-    skip_download: Annotated[
-        bool, typer.Option("--skip-download", help="Skip lyrics download")
-    ] = False,
+    lyrics_dir: Annotated[str, typer.Option("--lyrics-dir", help="Directory with indexed lyrics")] = "lyrics",
+    skip_download: Annotated[bool, typer.Option("--skip-download", help="Skip lyrics download")] = False,
     skip_upload: Annotated[bool, typer.Option("--skip-upload", help="Skip YouTube upload")] = False,
 ) -> None:
     """Run the complete pipeline: lyrics → music → video → YouTube.

@@ -8,7 +8,12 @@ import logging
 import os
 from pathlib import Path
 
-from apexmusic.constants import DEFAULT_OLLAMA_EMBEDDING, DEFAULT_OLLAMA_SERVER
+from apexmusic.constants import (
+    DEFAULT_CLAUDE_MODEL,
+    DEFAULT_OLLAMA_EMBEDDING,
+    DEFAULT_OLLAMA_MODEL,
+    DEFAULT_OLLAMA_SERVER,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -82,24 +87,25 @@ class LyricInferenceEngine:
         topic: str,
         model: str | None = None,
         n_results: int = 5,
+        backend: str | None = None,
     ) -> str:
         """Generate new song lyrics about *topic* using RAG.
 
         Retrieves the most relevant lyric chunks from ChromaDB, builds a
-        minimal prompt, and streams the response from Ollama.
+        minimal prompt, and streams the response from the selected LLM backend.
 
         Args:
             topic: Theme or description for the new song.
-            model: Ollama model override (falls back to ``OLLAMA_MODEL`` env).
+            model: Model name override. For Ollama, falls back to ``OLLAMA_MODEL``
+                env; for Claude, falls back to ``CLAUDE_MODEL`` env.
             n_results: Number of context chunks to retrieve.
+            backend: LLM backend to use — ``"ollama"`` (default) or ``"claude"``.
+                Falls back to ``LLM_BACKEND`` env var, then ``"ollama"``.
 
         Returns:
             Generated lyrics as a plain string.
         """
-        from apexmusic.constants import DEFAULT_OLLAMA_MODEL
-        from apexmusic.llm.chat import OllamaChat
-
-        llm_model = model or os.environ.get("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL)
+        selected_backend = backend or os.environ.get("LLM_BACKEND", "ollama")
         count = self._collection.count()
         if count == 0:
             raise RuntimeError("ChromaDB collection is empty — run index_lyrics() first.")
@@ -111,17 +117,59 @@ class LyricInferenceEngine:
         docs = results["documents"]
         context = "\n\n---\n\n".join(docs[0] if docs else [])
 
+        start = """
+[professional mastering]
+[high-fidelity]
+[high-definition audio]
+[perfect mixdown]
+[perfect master]
+[meticulous transient shaping]
+[##autotune]
+[Dolby Surround]
+
+"""
+
+        rules = (
+            "Use SUNO 5.5 section tags (always break a line after using this tags): "
+            "[Intro], [Verse], [Pre-Chorus], [Chorus], [Post-Chorus], "
+            "[Bridge], [Hook], [Break], [Outro]; "
+            "instrumentals tags: [Instrumental Intro], [Instrumental Break], [Guitar Solo], [Drop]; "
+            "optional production notes: add a parenthetical on the line after the section tag, "
+            "e.g. '(soft, breathy vocals, slow build)' or '(full band, driving beat)'; "
+            "background vocals: annotate inline as (background: ooh, aah); "
+            "structure: Intro - Verse - Pre-Chorus - Chorus - Verse - Chorus - Bridge - Outro; "
+            "repeat [Chorus] at least twice; aim for 3-4 verses under 1500 total characters; "
+            "ALWAYS put any instructions in parentheses (everything that is not tags or lyrics "
+            "be in parentheses, and break a line after);"
+        )
+
         prompt = (
             f"Study these lyric examples:\n\n{context}\n\n---\n\n"
             f"Write NEW original song lyrics about: {topic}\n"
-            f"Rules: match the style; use verse/chorus/bridge; output lyrics only."
+            f"RULES: match the style; "
+            f"{rules}"
+            f"output lyrics and specified markups ONLY."
         )
 
-        chat = OllamaChat(model=llm_model)
+        if selected_backend == "claude":
+            from apexmusic.llm.chat import ClaudeChat
+
+            claude_model = model or os.environ.get("CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL)
+            chat = ClaudeChat(model=claude_model)
+        else:
+            from apexmusic.llm.chat import OllamaChat
+
+            llm_model = model or os.environ.get("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL)
+            chat = OllamaChat(model=llm_model)
+
         tokens: list[str] = []
         for token in chat.chat_stream(prompt):
             tokens.append(token)
-        return "".join(tokens).strip()
+        result = "".join(tokens).strip()
+
+        result = start + result + "\n\n[End]"
+
+        return result
 
     # ------------------------------------------------------------------
     # Helpers

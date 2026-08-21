@@ -22,7 +22,6 @@ Supports:
 
 from pathlib import Path
 
-import numpy as np
 import torch
 from diffusers import DiffusionPipeline, StableDiffusionImg2ImgPipeline, StableDiffusionPipeline
 from PIL import Image
@@ -155,11 +154,7 @@ class ImageGenerator:
         if isinstance(reference_image, (str, Path)):
             ref_img = Image.open(reference_image).convert("RGB")
         else:
-            ref_img = (
-                reference_image.convert("RGB")
-                if isinstance(reference_image, Image.Image)
-                else reference_image
-            )
+            ref_img = reference_image.convert("RGB") if isinstance(reference_image, Image.Image) else reference_image
 
         if seed is not None:
             torch.manual_seed(seed)
@@ -369,11 +364,7 @@ class VideoGenerator:
         if isinstance(reference_image, (str, Path)):
             ref_img = Image.open(reference_image).convert("RGB")
         else:
-            ref_img = (
-                reference_image.convert("RGB")
-                if isinstance(reference_image, Image.Image)
-                else reference_image
-            )
+            ref_img = reference_image.convert("RGB") if isinstance(reference_image, Image.Image) else reference_image
 
         if seed is not None:
             torch.manual_seed(seed)

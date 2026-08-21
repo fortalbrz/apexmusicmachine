@@ -138,8 +138,7 @@ class YouTubeUploader:
                 secret = Path(self.client_secret_file)
                 if not secret.exists():
                     logger.error(
-                        "client_secret.json not found at '%s'. "
-                        "Download it from Google Cloud Console.",
+                        "client_secret.json not found at '%s'. Download it from Google Cloud Console.",
                         self.client_secret_file,
                     )
                     return False

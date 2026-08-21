@@ -223,11 +223,7 @@ class SunoClient:
 
             for song in resp.json():
                 sid = song.get("id", "")
-                if (
-                    song.get("status") == "complete"
-                    and song.get("audio_url")
-                    and sid not in completed
-                ):
+                if song.get("status") == "complete" and song.get("audio_url") and sid not in completed:
                     path = self._download_mp3(song, out)
                     if path:
                         completed[sid] = path

@@ -13,9 +13,9 @@ restate their rules in prose:
 
 ## Operating model (one-line reminder)
 
-Non-stop batch: log + sentinel, never abort on one item (AGENTS.md §4).
-Pure / immutable / per-worker-RNG for concurrency (§§5, 7). Vectorise →
-GPU-batch → multi-core; results must be `n_jobs`-invariant (§6).
+Non-stop batch: log + sentinel, never abort on one item (see agents folder).
+Pure / immutable / per-worker-RNG for concurrency. Vectorise →
+GPU-batch → multi-core; results must be `n_jobs`-invariant.
 
 ## CI failure fix order
 

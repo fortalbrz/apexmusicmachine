@@ -19,9 +19,7 @@ logger = logging.getLogger(__name__)
 
 _HEADERS = {
     "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/124.0 Safari/537.36"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
     )
 }
 _GENIUS_API = "https://api.genius.com"
@@ -261,7 +259,13 @@ class LyricsScraper:
                     logger.warning("Connection error fetching '%s' after %d retries: %s", title, _MAX_RETRIES, exc)
                     return None
                 wait = _BACKOFF_FACTOR * (2**attempt)
-                logger.warning("Connection reset for '%s', retrying in %ds (attempt %d/%d)…", title, wait, attempt + 1, _MAX_RETRIES)
+                logger.warning(
+                    "Connection reset for '%s', retrying in %ds (attempt %d/%d)…",
+                    title,
+                    wait,
+                    attempt + 1,
+                    _MAX_RETRIES,
+                )
                 time.sleep(wait)
                 self._session = _make_session()  # fresh connection pool after a reset
             except requests.RequestException as exc:

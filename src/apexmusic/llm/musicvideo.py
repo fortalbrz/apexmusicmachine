@@ -146,9 +146,7 @@ class MusicVideoDirector:
             end_pos = matches[i + 1].start() if i + 1 < len(matches) else len(self.lyrics)
             section_content = self.lyrics[start_pos:end_pos].strip()
 
-            self.sections.append(
-                {"name": section_name, "content": section_content, "match_index": i}
-            )
+            self.sections.append({"name": section_name, "content": section_content, "match_index": i})
 
     def analyze_sentiment(self) -> MusicAnalysis:
         """Analyze the music sentiment, emotional content, and thematic elements.
@@ -202,9 +200,7 @@ Return ONLY valid JSON, no additional text."""  # noqa: E501
             suggested_aesthetics=analysis_data.get("suggested_aesthetics", []),
             color_palette=analysis_data.get("color_palette", []),
             video_title=analysis_data.get("video_title", f"{self.song_title} - {self.artist_name}"),
-            video_description=analysis_data.get(
-                "video_description", f"{self.song_title} - {self.artist_name}"
-            ),
+            video_description=analysis_data.get("video_description", f"{self.song_title} - {self.artist_name}"),
         )
 
         return self.music_analysis
@@ -252,7 +248,7 @@ Please develop a cohesive music video concept in JSON format:
     "overall_mood": "The overall atmospheric and emotional mood to maintain"
 }}
 
-Return ONLY valid JSON, no additional text."""  # noqa: E501
+Return ONLY valid JSON, no additional text."""
 
         response = self.chat_service.chat(concept_prompt, temperature=0.8)
         concept_data = self._parse_json_response(response)
@@ -410,9 +406,7 @@ Return ONLY valid JSON, no additional text."""  # noqa: E501
                 " Make it cinematic and visually comprehensive."
             )
 
-            prompt_response = self.chat_service.chat(
-                prompt_request, temperature=0.75, max_tokens=500
-            )
+            prompt_response = self.chat_service.chat(prompt_request, temperature=0.75, max_tokens=500)
             scene.kling_prompt = prompt_response.strip()
 
         return self.scene_sequence

@@ -4,10 +4,10 @@
 Tests for AbstractChat, OllamaChat, and ClaudeChat classes.
 """
 
-import requests
 from unittest.mock import Mock, patch
 
 import pytest
+import requests
 
 from apexmusic.constants import DEFAULT_OLLAMA_MODEL
 from apexmusic.llm.chat import ClaudeChat, OllamaChat
@@ -276,6 +276,7 @@ class TestOllamaChatBaseUrl:
     def test_init_empty_base_url_defaults(self, monkeypatch):
         """Test that empty base_url defaults to server constant."""
         from apexmusic.constants import DEFAULT_OLLAMA_SERVER
+
         monkeypatch.delenv("OLLAMA_SERVER", raising=False)
         chat = OllamaChat(base_url="")
         assert chat.base_url == DEFAULT_OLLAMA_SERVER

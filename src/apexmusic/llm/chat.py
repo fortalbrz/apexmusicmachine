@@ -27,7 +27,7 @@ from collections.abc import Generator
 import ollama
 import requests
 
-from apexmusic.constants import DEFAULT_OLLAMA_MODEL, DEFAULT_OLLAMA_SERVER
+from apexmusic.constants import DEFAULT_CLAUDE_MODEL, DEFAULT_OLLAMA_MODEL, DEFAULT_OLLAMA_SERVER
 
 warnings.filterwarnings("ignore")
 
@@ -67,9 +67,7 @@ class AbstractChat(ABC):
         """
 
     @abstractmethod
-    def chat(
-        self, user_message: str, temperature: float = 0.7, max_tokens: int | None = None
-    ) -> str:
+    def chat(self, user_message: str, temperature: float = 0.7, max_tokens: int | None = None) -> str:
         """Send message and get complete response (non-streaming).
 
         Args:
@@ -121,9 +119,7 @@ class OllamaChat(AbstractChat):
         conversation_history (List[Dict[str, str]]): Chat history with role and content.
     """
 
-    def __init__(
-        self, model: str | None = DEFAULT_OLLAMA_MODEL, base_url: str | None = DEFAULT_OLLAMA_SERVER
-    ) -> None:
+    def __init__(self, model: str | None = DEFAULT_OLLAMA_MODEL, base_url: str | None = DEFAULT_OLLAMA_SERVER) -> None:
         """Initialize the Ollama chat interface.
 
         Args:
@@ -197,9 +193,7 @@ class OllamaChat(AbstractChat):
         # Add assistant response to history
         self.conversation_history.append({"role": "assistant", "content": full_response})
 
-    def chat(
-        self, user_message: str, temperature: float = 0.7, max_tokens: int | None = None
-    ) -> str:
+    def chat(self, user_message: str, temperature: float = 0.7, max_tokens: int | None = None) -> str:
         """Send message and get complete response (non-streaming).
 
         Args:
@@ -217,30 +211,30 @@ class ClaudeChat(AbstractChat):
     """Chat interface for Claude API.
 
     This class handles conversation management and communication with
-    the Claude API using the API token from the CLAUDE_TOKEN environment variable.
+    the Claude API using the API token from the ANTHROPIC_API_KEY environment variable.
 
     Attributes:
-        api_key (str): Claude API key from CLAUDE_TOKEN environment variable.
+        api_key (str): Claude API key from ANTHROPIC_API_KEY environment variable.
         model (str): Claude model to use (default: "claude-3-5-sonnet-20241022").
         conversation_history (List[Dict[str, str]]): Chat history with role and content.
     """
 
-    def __init__(self, model: str = "claude-3-5-sonnet-20241022") -> None:
+    def __init__(self, model: str = DEFAULT_CLAUDE_MODEL) -> None:
         """Initialize the Claude chat interface.
 
         Args:
             model: Claude model to use.
 
         Raises:
-            ValueError: If CLAUDE_TOKEN environment variable is not set.
+            ValueError: If ANTHROPIC_API_KEY environment variable is not set.
         """
         super().__init__()
-        self.api_key = os.getenv("CLAUDE_TOKEN")
+        self.api_key = os.getenv("ANTHROPIC_API_KEY") or os.getenv("CLAUDE_TOKEN")
         if not self.api_key:
-            raise ValueError("CLAUDE_TOKEN environment variable is not set")
+            raise ValueError("ANTHROPIC_API_KEY environment variable is not set")
 
         if model in {"", None}:
-            model = "claude-3-5-sonnet-20241022"
+            model = DEFAULT_CLAUDE_MODEL
         self.model = model
         self.api_url = "https://api.anthropic.com/v1/messages"
 
@@ -326,9 +320,7 @@ class ClaudeChat(AbstractChat):
         # Stream response
         full_response = ""
         try:
-            response = requests.post(
-                self.api_url, json=payload, headers=headers, stream=True, timeout=120
-            )
+            response = requests.post(self.api_url, json=payload, headers=headers, stream=True, timeout=120)
             response.raise_for_status()
 
             for line in response.iter_lines():
@@ -344,9 +336,7 @@ class ClaudeChat(AbstractChat):
         # Add assistant response to history
         self.conversation_history.append({"role": "assistant", "content": full_response})
 
-    def chat(
-        self, user_message: str, temperature: float = 0.7, max_tokens: int | None = 1024
-    ) -> str:
+    def chat(self, user_message: str, temperature: float = 0.7, max_tokens: int | None = 1024) -> str:
         """Send message and get complete response (non-streaming).
 
         Args:

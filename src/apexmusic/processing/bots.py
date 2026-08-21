@@ -146,8 +146,7 @@ class BrowserBot:
                 # For Spotify URLs, ensure only one Spotify instance at a time
                 if "spotify.com" in url:
                     logger.info(
-                        "[Spotify] Waiting for previous Spotify instance to close"
-                        " before opening instance %d...",
+                        "[Spotify] Waiting for previous Spotify instance to close before opening instance %d...",
                         i + 1,
                     )
                     self._spotify_active_event.wait()  # Wait if another Spotify is active
@@ -159,9 +158,7 @@ class BrowserBot:
                     self._open_browser_webbrowser_process(url, i)
 
         if auto_close:
-            close_thread = threading.Thread(
-                target=self._auto_close, args=(duration_seconds,), daemon=False
-            )
+            close_thread = threading.Thread(target=self._auto_close, args=(duration_seconds,), daemon=False)
             close_thread.start()
             self.threads.append(close_thread)
 
@@ -310,9 +307,7 @@ class BrowserBot:
                 except Exception:
                     pass
                 if self.enable_browser_monitor:
-                    logger.info(
-                        "[Monitor] Browser instance %d closed unexpectedly", instance_id + 1
-                    )
+                    logger.info("[Monitor] Browser instance %d closed unexpectedly", instance_id + 1)
                 # If it was Spotify, release the lock
                 if "spotify.com" in url:
                     self._spotify_active_event.set()
@@ -322,9 +317,7 @@ class BrowserBot:
                     )
 
         # Start the Selenium browser in a separate process via a thread
-        thread = threading.Thread(
-            target=run_selenium_in_process, args=(url, instance_id), daemon=False
-        )
+        thread = threading.Thread(target=run_selenium_in_process, args=(url, instance_id), daemon=False)
         thread.start()
         self.threads.append(thread)
 
@@ -421,9 +414,7 @@ class BrowserBot:
                     logger.info("[Webbrowser] Launched Chrome via direct path: %s", chrome_path)
                     return process
                 except Exception as e:
-                    logger.warning(
-                        "[Webbrowser] Failed to launch Chrome via %s: %s", chrome_path, e
-                    )
+                    logger.warning("[Webbrowser] Failed to launch Chrome via %s: %s", chrome_path, e)
                     continue
 
         # Fallback to 'start' command
@@ -439,9 +430,7 @@ class BrowserBot:
         )
         return process
 
-    def _monitor_browser_process(
-        self, process: subprocess.Popen, instance_id: int, url: str
-    ) -> None:
+    def _monitor_browser_process(self, process: subprocess.Popen, instance_id: int, url: str) -> None:
         """Monitor a browser process and notify when it closes.
 
         Waits for the specified browser process to exit and logs the closure if monitoring
@@ -472,9 +461,7 @@ class BrowserBot:
 
         except Exception as e:
             if self.enable_browser_monitor:
-                logger.warning(
-                    "[Monitor] Error monitoring browser instance %d: %s", instance_id + 1, e
-                )
+                logger.warning("[Monitor] Error monitoring browser instance %d: %s", instance_id + 1, e)
 
     def _auto_close(self, duration_seconds: int) -> None:
         """Close all browser instances after specified duration.
@@ -607,9 +594,7 @@ if __name__ == "__main__":
     # Example 1: Single URL with multiple instances
     logger.info("Example 1: Opening 3 browser instances for a single URL")
     bot = BrowserBot(use_selenium=True)
-    bot.open_browsers(
-        urls="https://www.youtube.com", num_instances=3, duration_seconds=30, auto_close=True
-    )
+    bot.open_browsers(urls="https://www.youtube.com", num_instances=3, duration_seconds=30, auto_close=True)
     bot.wait_for_completion()
 
     # Example 2: Multiple URLs with multiple instances (parallel)

@@ -100,7 +100,7 @@ LYRICS:
 
 ```
 You are a professional music critic writing for an industry briefing.
-Analyze the following song lyrics in exactly two paragraphs (no headers).
+Analyze the following song lyrics (titled "{title}") in exactly two paragraphs (no headers).
 Cover: musicality and sonic texture, lyrical craft and imagery, central themes,
 and psychological subtext or emotional arc. Be specific; avoid generic praise.
 
