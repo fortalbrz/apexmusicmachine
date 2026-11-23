@@ -215,7 +215,7 @@ class ClaudeChat(AbstractChat):
 
     Attributes:
         api_key (str): Claude API key from ANTHROPIC_API_KEY environment variable.
-        model (str): Claude model to use (default: "claude-3-5-sonnet-20241022").
+        model (str): Claude model to use (default: ``DEFAULT_CLAUDE_MODEL``).
         conversation_history (List[Dict[str, str]]): Chat history with role and content.
     """
 

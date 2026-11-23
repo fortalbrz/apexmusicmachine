@@ -15,6 +15,7 @@ Apex Music Machine — command line interface.
 import json
 import logging
 import os
+import re
 import warnings
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -48,6 +49,38 @@ class _State:
 
 
 _state = _State()
+
+_INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_WINDOWS_RESERVED_NAMES = frozenset({
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+})
+
+
+def _safe_filename(title: str | None, default: str = "sample", max_length: int = 100) -> str:
+    """Turn an arbitrary (LLM-generated) title into a safe file name stem.
+
+    Removes characters that are illegal on Windows, collapses whitespace to
+    underscores, strips trailing dots/underscores, caps the length, and avoids
+    reserved device names (``CON``, ``NUL``, ...).
+
+    Args:
+        title: Raw title; may be empty or ``None`` when generation failed.
+        default: Name used when nothing usable remains.
+        max_length: Maximum length of the returned stem.
+
+    Returns:
+        A non-empty file name stem without an extension added.
+    """
+    cleaned = _INVALID_FILENAME_CHARS.sub("", title or "")
+    cleaned = re.sub(r"\s+", "_", cleaned.strip())[:max_length].rstrip("._")
+    if not cleaned:
+        return default
+    if cleaned.split(".")[0].upper() in _WINDOWS_RESERVED_NAMES:
+        return f"_{cleaned}"
+    return cleaned
+
 
 app = typer.Typer(
     name="apexmusic",
@@ -490,13 +523,14 @@ def _handle_new_lyrics_data(
         db_path: ChromaDB storage directory.
         model: Model override (Ollama model or Claude model ID).
         reindex: Force re-embedding of all lyrics.
-        output_path: Write generated lyrics here (stdout if empty).
+        output_path: Directory to write the ``<title>.json`` package into (stdout if empty).
         backend: LLM backend — ``"ollama"`` or ``"claude"``.
 
     Returns:
         Exit code.
     """
     from apexmusic.processing.inference import LyricInferenceEngine
+    from apexmusic.processing.translation import LyricsTranslationService
 
     engine = LyricInferenceEngine(lyrics_dir=lyrics_dir, db_path=db_path)
 
@@ -516,7 +550,7 @@ def _handle_new_lyrics_data(
         logger.exception("Lyric generation failed.")
         return 1
 
-    translator = LyricInferenceEngine(backend=backend, model=model)
+    translator = LyricsTranslationService(backend=backend, model=model)
 
     typer.echo("translating lyrics")
     try:
@@ -526,12 +560,11 @@ def _handle_new_lyrics_data(
         return 1
 
     typer.echo("encoding json data")
-    import json
-    json_data = json.dump(data, indent=4, ensure_ascii=False)
+    json_data = json.dumps(data, indent=4, ensure_ascii=False)
 
     if output_path:
-        filename = data.get('title', 'sample').replace(' ', '_')
-        filepath = Path(output_path, filename).with_suffix('.json')
+        filepath = Path(output_path) / f"{_safe_filename(data.get('title'))}.json"
+        filepath.parent.mkdir(parents=True, exist_ok=True)
         filepath.write_text(json_data, encoding="utf-8")
         typer.echo(f"Lyrics data saved to {filepath}")
     else:
@@ -939,7 +972,7 @@ def new_lyrics_cmd(
     ] = None,
     reindex: Annotated[bool, typer.Option("--reindex", help="Force re-index all lyrics")] = False,
     output: Annotated[str, typer.Option("--output", "-o",
-        help="Save generated lyrics to this áth")] = "",
+        help="Directory to save the generated lyrics package (<title>.json) in")] = "",
     backend: Annotated[
         str | None, typer.Option("--backend", "-b", help="LLM backend: ollama or claude (default)")
     ] = 'claude',
@@ -968,6 +1001,7 @@ def new_lyrics_cmd(
             backend=backend,
         )
     )
+
 
 @app.command("suno-gateway")
 def suno_gateway_cmd(
@@ -1013,9 +1047,13 @@ def cartoonize_video_cmd(
     optical_flow: Annotated[bool, typer.Option("--optical_flow", help="Use optical flow")] = False,
 ) -> None:
     """Converts a video to cartoon."""
-    raise typer.Exit(code=_handle_cartoonize(input_path=input_file, 
-                                             output_path=output_file), 
-                                             optical_flow=optical_flow)
+    raise typer.Exit(
+        code=_handle_cartoonize(
+            input_path=input_file,
+            output_path=output_file,
+            optical_flow=optical_flow,
+        )
+    )
 
 
 @app.command("upload-youtube")

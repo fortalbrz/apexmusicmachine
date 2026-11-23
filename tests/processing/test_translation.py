@@ -4,6 +4,7 @@ import os
 import unittest
 from unittest.mock import MagicMock, patch
 
+from apexmusic.constants import DEFAULT_CLAUDE_MODEL, DEFAULT_OLLAMA_MODEL
 from apexmusic.processing.translation import LyricsTranslationService, _parse_translation
 
 SAMPLE_LYRICS = """\
@@ -25,8 +26,12 @@ class TestConstructor(unittest.TestCase):
     def test_defaults(self):
         svc = LyricsTranslationService()
         self.assertEqual(svc._backend, "ollama")
-        self.assertIsNone(svc._model)
+        self.assertEqual(svc._model, DEFAULT_OLLAMA_MODEL)
         self.assertEqual(svc.languages, ["es", "pt-BR", "de"])
+
+    def test_claude_backend_defaults_to_default_claude_model(self):
+        svc = LyricsTranslationService(backend="claude")
+        self.assertEqual(svc._model, DEFAULT_CLAUDE_MODEL)
 
     def test_custom_languages(self):
         svc = LyricsTranslationService(languages=["fr", "ja"])

@@ -62,6 +62,7 @@ packages = ["apexmusic"]
 testpaths = ["tests"]
 python_files = ["test_*.py", "*_test.py"]
 addopts = "-v --cov=src/apexmusic/llm --cov-fail-under=90"
+usefixtures = ["_isolated_llm_environment"]
 markers = [
     "slow: marks tests as slow",
     "gpu: marks tests that require a CUDA-capable GPU",

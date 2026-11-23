@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 import pytest
 import requests
 
-from apexmusic.constants import DEFAULT_OLLAMA_MODEL
+from apexmusic.constants import DEFAULT_CLAUDE_MODEL, DEFAULT_OLLAMA_MODEL
 from apexmusic.llm.chat import ClaudeChat, OllamaChat
 
 
@@ -163,13 +163,13 @@ class TestClaudeChat:
         """Test ClaudeChat initialization with API key."""
         chat = ClaudeChat()
         assert chat.api_key == "test-key"
-        assert chat.model == "claude-3-5-sonnet-20241022"
+        assert chat.model == DEFAULT_CLAUDE_MODEL
         assert chat.api_url == "https://api.anthropic.com/v1/messages"
 
     @patch.dict("os.environ", {}, clear=True)
     def test_init_missing_api_key(self):
         """Test ClaudeChat initialization without API key."""
-        with pytest.raises(ValueError, match="CLAUDE_TOKEN environment variable is not set"):
+        with pytest.raises(ValueError, match="ANTHROPIC_API_KEY environment variable is not set"):
             ClaudeChat()
 
     @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
@@ -247,9 +247,9 @@ class TestClaudeChat:
 
     @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
     def test_init_empty_model_defaults_to_sonnet(self):
-        """Test that empty model defaults to claude-3-5-sonnet."""
+        """Test that an empty model falls back to the default Claude model."""
         chat = ClaudeChat(model="")
-        assert chat.model == "claude-3-5-sonnet-20241022"
+        assert chat.model == DEFAULT_CLAUDE_MODEL
 
     @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
     def test_parse_sse_line_none(self):
