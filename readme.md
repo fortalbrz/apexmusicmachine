@@ -4,6 +4,9 @@
 plan and render a music video, and publish it – with *any* LLM you happen to have (Claude, Gemini, Codex, Ollama,
 llama.cpp…) through [**llmrouter**](https://github.com/fortalbrz/llmrouter) (no paid API key required, just regular OAUTH sign-in).
 
+
+![apex music machone](docs/img/logo.jpg)
+
 ## Overview
 
 Apex Music Machine is a Python package and CLI (`apexmusic`) that automates the creative chain of an independent music
