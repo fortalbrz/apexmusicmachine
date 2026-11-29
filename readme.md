@@ -1,8 +1,8 @@
 # Apex Music Machine
 
 **An AI music studio in a command line:** study a band's lyrics, write new songs in that style, turn them into music,
-plan and render a music video, and publish it – with *any* LLM you happen to have (Claude, Gemini, ChatGPT/Codex, Ollama,
-llama.cpp…) through [**llmrouter**](https://github.com/fortalbrz/llmrouter).
+plan and render a music video, and publish it – with *any* LLM you happen to have (Claude, Gemini, Codex, Ollama,
+llama.cpp…) through [**llmrouter**](https://github.com/fortalbrz/llmrouter) (no paid API key required, just regular OAUTH sign-in).
 
 ## Overview
 
@@ -104,14 +104,13 @@ Commands:
   chat                   Interactive chat with the AI assistant
   test                   System health checks (GPU, LLM providers)
   download-lyrics        Download all lyrics of a band as markdown files
-  infer-lyrics           Write new lyrics with RAG (plain text output)
   lyrics                 Write new lyrics with RAG + title, analysis, social post and translations (JSON)
   suno-gateway           start | stop | status the Suno Docker gateway
   generate-music         Generate a music track through the gateway
   video                  Create a music video plan from a song-info JSON file
-  cartoon                Convert a video to a cartoon
+  cartoon                Convert a video to a cartoon (avoid video restrictions)
   upload-youtube         Upload a video to YouTube
-  bots                   Browser automation over a URL list
+  bots                   Browser automation over a URL list (check and testing)
   pipeline               Run lyrics -> music -> video -> YouTube end to end
 ```
 
@@ -937,9 +936,10 @@ batches\build.bat               # Windows: builds, reinstalls and regenerates do
 
 ## Author
 
-- **[Jorge Albuquerque](mailto:quantamentalguy@gmail.com)**, Ph.D.
+- **[Jorge Albuquerque](mailto:quantamentalguy@gmail.com)**, Ph.D. [LinkedIn](https://www.linkedin.com/in/jorgealbuquerque) [X](https://x.com/quantamentalguy)
 - GitHub: [fortalbrz/apexmusicmachine](https://github.com/fortalbrz/apexmusicmachine)
 - Companion project: [fortalbrz/llmrouter](https://github.com/fortalbrz/llmrouter) (the LLM layer, reusable in other projects)
+- Also, check out the [ollama2cpp](https://github.com/fortalbrz/ollama2cpp) project for a simple and optimized migration from the local LLM server [ollama](https://ollama.com/) to [llama-cpp](https://llama-cpp.com/) (increase your local token generation rate by tunning algorithm).
 
 ## License
 
@@ -950,7 +950,7 @@ batches\build.bat               # Windows: builds, reinstalls and regenerates do
 ## Support
 
 For issues, questions, or feature requests:
-1. Check existing [issues](https://github.com/fortalbrz/apexmusicmachine/issues)
+1. Check existing [issues](https://github.com/fortalbrz/apexmusicmachine/issues) 
 2. Create a new issue with detailed information
 3. Include error messages, Python version, and OS information (and the output of `apexmusic providers` for LLM problems)
 
