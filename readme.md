@@ -1,61 +1,89 @@
 # Apex Music Machine
 
-A dark music brand leveraging AI to generate creative music videos with LLM-powered concepts and image generation.
+**An AI music studio in a command line:** study a band's lyrics, write new songs in that style, turn them into music,
+plan and render a music video, and publish it – with *any* LLM you happen to have (Claude, Gemini, ChatGPT/Codex, Ollama,
+llama.cpp…) through [**llmrouter**](https://github.com/fortalbrz/llmrouter).
 
 ## Overview
 
-Apex Music Machine is a Python package that orchestrates the creation of music videos by combining:
-- **LLM services** (any of 8 providers via [`llmrouter`](https://github.com/fortalbrz/llmrouter): Claude Agent SDK / API, Gemini API, Antigravity CLI, OpenAI Codex, Ollama, llama.cpp) for creative analysis and concept generation
-- **Image generation** (Stable Diffusion via Hugging Face) for visual asset creation
-- **Video processing** for assembling music video concepts and sequences
+Apex Music Machine is a Python package and CLI (`apexmusic`) that automates the creative chain of an independent music
+brand. Every step is a stand-alone command, and one command (`pipeline`) runs them all:
+
+```text
+ Genius / AZLyrics ─► download-lyrics ─► lyrics/*.md ─► ChromaDB  (Ollama embeddings)
+                                                           │
+   topic ─► infer-lyrics / lyrics ◄── retrieves similar passages, writes NEW lyrics with any LLM provider (llmrouter)
+                 │                    (+ title, critic analysis, social post, translations)
+                 ▼
+   generate-music  (Suno gateway in Docker) ─► MP3
+                 ▼
+   video           (LLM "director": concept, scenes, image prompts) ─► video plan  ─► image / video generation
+                 ▼
+   cartoon         (AnimeGAN on the GPU, optional optical-flow stabilisation) ─► stylised video
+                 ▼
+   upload-youtube  (YouTube Data API, OAuth, resumable upload) ─► published video
+```
+
+| Capability | Command | What it does | Needs |
+|---|---|---|---|
+| LLM access | `providers`, `chat`, `test` | 8 interchangeable LLM backends, auto-detected; interactive chat | at least one provider |
+| Lyrics library | `download-lyrics` | Saves a band's complete lyrics as markdown | `GENIUS_API_KEY` (or AZLyrics fallback) |
+| Lyric writing (RAG) | `infer-lyrics`, `lyrics` | New lyrics in the band's style; `lyrics` also returns title, analysis, social post and translations as JSON | Ollama (embeddings) + any LLM provider |
+| Music | `suno-gateway`, `generate-music` | Generates a track from style + lyrics through a Suno gateway | Docker, `SUNO_COOKIE` |
+| Video plan | `video` | An LLM "director" turns song + lyrics into concepts, scenes and image prompts | any LLM provider |
+| Video stylisation | `cartoon` | Converts a video to a cartoon on the GPU (AnimeGAN, optional temporal stabilisation) | NVIDIA GPU, FFmpeg with NVENC |
+| Publishing | `upload-youtube` | Resumable YouTube upload with cached OAuth | Google OAuth client secret |
+| Automation | `bots` | Opens many browser instances on a URL list | Selenium (optional) |
+| End to end | `pipeline` | lyrics → music → video plan → YouTube in one go | all of the above you do not skip |
 
 ## Installation
 
 ### Prerequisites
-- Python 3.8+
-- At least one LLM provider (see [LLM providers](#llm-providers-llmrouter)): a Claude login/token/API key, a Gemini key or CLI login, a local Ollama or a llama.cpp server
-- CUDA-capable GPU (recommended for image generation)
+- **Python 3.10+** and [`uv`](https://docs.astral.sh/uv/) (recommended) or `pip`
+- **At least one LLM provider** (see [LLM providers](#llm-providers-llmrouter)): a Claude login/token/API key, a Gemini key,
+  an Antigravity (`agy`) or ChatGPT/Codex sign-in, a local Ollama, or a llama.cpp server
+- **Ollama** with an embedding model (`ollama pull qwen3-embedding:4b`) if you use the lyric RAG commands – embeddings are
+  always computed by Ollama, even when a cloud provider writes the text
+- An **NVIDIA GPU + CUDA** for image generation and the `cartoon` command; **FFmpeg/FFprobe** (with NVENC for `cartoon`)
+- Optional: **Docker** (Suno gateway), a **Genius API key**, a Google **OAuth client secret** (YouTube)
 
 ### Setup
 
-1. Install the package:
+1. Install the package (this also installs [`llmrouter`](https://github.com/fortalbrz/llmrouter) from GitHub with all of its provider SDKs):
 ```bash
-pip install -e .
+uv sync                      # or: pip install -e .
+uv sync --extra dev          # development tools: pytest, ruff, pyrefly
 ```
 
-2. Install optional development dependencies:
+2. Set up at least one LLM provider – check what is usable with `apexmusic providers`. Examples:
 ```bash
-pip install -e ".[dev]"
-```
-
-3. Set up at least one LLM provider. `pip install` already pulls
-   [`llmrouter`](https://github.com/fortalbrz/llmrouter) (with all provider SDKs) straight from GitHub; you only
-   need credentials or a server. Check what is usable with `apexmusic providers`. Examples:
-```bash
-# local: Ollama
-ollama pull qwen3:8b && ollama serve
+# local: Ollama (also needed for the lyric embeddings)
+ollama pull qwen3:8b && ollama pull qwen3-embedding:4b && ollama serve
 # cloud: Claude API key / Gemini API key / Claude subscription token (claude setup-token) ...
 export ANTHROPIC_API_KEY=sk-ant-...      # or GEMINI_API_KEY, CLAUDE_CODE_OAUTH_TOKEN
 ```
    Full guide: [LLM providers](#llm-providers-llmrouter).
 
+3. Optional services, only for the steps you use:
+```bash
+export GENIUS_API_KEY=...                # download-lyrics (otherwise AZLyrics scraping)
+export SUNO_COOKIE=...                   # generate-music (Suno gateway)
+export YOUTUBE_CLIENT_SECRET=client_secret.json   # upload-youtube
+```
+
 ## Quick Start
 
-### Command Line Interface
-
 ```bash
-# Interactive chat with AI assistant
-apexmusic chat
-
-# Generate music video from a file
-apexmusic video -f ./path/to/song.mp3
-
-# Run system tests
-apexmusic test
-
-# Show version and help
-apexmusic --version
-apexmusic --help
+apexmusic providers                                   # which LLM providers work right now
+apexmusic chat                                        # talk to the auto-detected provider
+apexmusic download-lyrics "Some Band" -o lyrics       # 1. build the lyric library
+apexmusic lyrics "midnight rain" -d lyrics            # 2. write new lyrics (+ analysis, translations) as JSON
+apexmusic suno-gateway start                          # 3. start the Suno gateway ...
+apexmusic generate-music "dark metal, atmospheric" -l lyrics.txt   #    ... and make the song
+apexmusic video --info song.json                      # 4. plan the music video
+apexmusic cartoon -i clip.mp4 -o clip_cartoon.mp4     # 5. stylise a video
+apexmusic upload-youtube clip_cartoon.mp4 --privacy unlisted       # 6. publish
+apexmusic pipeline "Some Band" --topic "midnight rain" --skip-upload   # ... or all of it at once
 ```
 
 ### Command Options
@@ -72,11 +100,107 @@ Options:
   --model MODEL          Model for the selected provider (default: the provider's default)
 
 Commands:
-  providers              Show which LLM providers are available
-  chat                   Chat with the AI assistant
-  video                  Create a music video from a music file
-  test                   Run system tests
+  providers              Show which LLM providers are available (--json for machine-readable output)
+  chat                   Interactive chat with the AI assistant
+  test                   System health checks (GPU, LLM providers)
+  download-lyrics        Download all lyrics of a band as markdown files
+  infer-lyrics           Write new lyrics with RAG (plain text output)
+  lyrics                 Write new lyrics with RAG + title, analysis, social post and translations (JSON)
+  suno-gateway           start | stop | status the Suno Docker gateway
+  generate-music         Generate a music track through the gateway
+  video                  Create a music video plan from a song-info JSON file
+  cartoon                Convert a video to a cartoon
+  upload-youtube         Upload a video to YouTube
+  bots                   Browser automation over a URL list
+  pipeline               Run lyrics -> music -> video -> YouTube end to end
 ```
+
+## Features in detail
+
+### LLM layer – any provider, auto-detected
+Every LLM-backed command (`chat`, `video`, `infer-lyrics`, `lyrics`, `pipeline`) goes through
+[`llmrouter`](https://github.com/fortalbrz/llmrouter): eight interchangeable backends, a priority-ordered **auto-detection**
+that only runs when you did not pick a provider, per-provider model defaults, thread-safe and async chats, and retries for
+transient failures. See [LLM providers](#llm-providers-llmrouter).
+
+### Lyrics library – `download-lyrics`
+```bash
+apexmusic download-lyrics "Band Name" [-o DIR] [--delay 1.5]
+```
+Saves every song of a band as a markdown file. It uses the **Genius API** when `GENIUS_API_KEY` is set and otherwise
+scrapes **AZLyrics**, with polite delays (`--delay`) and up to five retries with exponential back-off (3, 6, 12, 24, 48 s).
+
+### Lyric writing with retrieval – `infer-lyrics` and `lyrics`
+```bash
+apexmusic infer-lyrics "a lighthouse keeper's last night" -d lyrics -o new.txt [--backend claude] [--model ...] [--reindex]
+apexmusic lyrics       "a lighthouse keeper's last night" -d lyrics -o out/    [--backend gemini]
+```
+The lyric files are split into overlapping chunks (about 800 characters, 3 lines of overlap) and indexed once in a
+persistent **ChromaDB** collection (`--db-path`, `--reindex` rebuilds it) using Ollama embeddings
+(`qwen3-embedding:4b`, override with `OLLAMA_EMBED_MODEL`). For a topic, the most relevant passages are retrieved and the
+chosen LLM writes **new, original lyrics in the same style** (section tags such as `[Verse]`, `[Chorus]`).
+
+* `infer-lyrics` returns the lyrics as text.
+* `lyrics` additionally produces, each in its **own isolated chat session** (a failure in one field never loses the rest),
+  a **title** (five words or fewer), a two-paragraph **critic analysis**, a **social-media post**, and **translations**
+  (Spanish, Brazilian Portuguese and German by default), saved as `<title>.json`.
+* The LLM is whatever `--backend` / `--provider` / `LLM_BACKEND` selects, or the first available provider.
+
+### Music generation – `suno-gateway` and `generate-music`
+```bash
+apexmusic suno-gateway start|stop|status [--port 3000]
+apexmusic generate-music "dark metal, aggressive" -l lyrics.txt -t "Song Title" -s "dark metal, atmospheric" -o output/music
+```
+Runs the community Suno API gateway (`gcui/suno-api`) in Docker and calls it over REST, polling until the track is ready
+and downloading the MP3. Requires Docker and `SUNO_COOKIE` from an authenticated Suno session; `SUNO_API_URL` (or `--api-url`)
+points at another gateway.
+
+### Music video planning – `video`
+```bash
+apexmusic video --info song.json [--lyrics lyrics.txt]      # or: apexmusic video -f song.mp3
+```
+An LLM **"director"** (`MusicVideoDirector`) analyses the song and its lyrics, then proposes visual themes, aesthetics, a
+storyline and a scene-by-scene plan with generation prompts. `ImageGenerator` / `VideoGenerator` (Hugging Face
+`diffusers`, Stable Diffusion) can then render the frames, with optional reference-image guidance.
+The song-info JSON carries `song_title`, `lyrics`, `clip_description`, `duration`, `prompt`, `language` and `audio_file`
+(see `docs/sample_song_info.json`).
+
+### Video stylisation – `cartoon`
+```bash
+apexmusic cartoon -i input.mp4 -o output_cartoon.mp4 [--optical_flow]
+```
+A GPU pipeline: **NVDEC** hardware decoding → **AnimeGAN** (`face_paint_512_v2` by default; `celeba_distill`,
+`face_paint_512_v1` and `paprika` are available) in FP16 batches → **NVENC** hardware encoding (`h264_nvenc`, or
+`hevc_nvenc`) through FFmpeg, keeping the audio. `--optical_flow` turns on **temporal stabilisation**
+(`TemporalStabilizedAnimeGAN`, RAFT optical-flow warping of the previous stylised frame) to remove flicker between frames.
+Requires an NVIDIA GPU with CUDA and FFmpeg/FFprobe with NVENC support; the CLI validates this before starting.
+Library users configure everything through `PipelineConfig` (batch size, `cq`, NVENC preset, …).
+
+### Publishing – `upload-youtube`
+```bash
+apexmusic upload-youtube video.mp4 -t "Title" -d "Description" --tags "ai music,metal" --privacy unlisted
+```
+YouTube Data API v3 with the OAuth 2.0 installed-app flow (browser consent on first use, token cached in
+`.youtube_token.json`) and **resumable** 256 KB-chunk uploads. Privacy: `public`, `unlisted` or `private`.
+
+### Browser automation – `bots`
+Opens a list of URLs in many browser instances (Selenium with automatic fallback to the system browser), with parallelism
+limits, a watchdog timer, process monitoring and automatic closure. See [apexmusic.processing.bots](#apexmusicprocessingbots).
+
+### End to end – `pipeline`
+```bash
+apexmusic pipeline "Band Name" --topic "dark metal journey" --style "dark metal, aggressive, atmospheric" \
+    --privacy unlisted [--skip-download] [--skip-upload]
+```
+Runs: **download lyrics → write new lyrics → generate music → plan the video → upload to YouTube**, stopping with a clear
+error at the first failing step. Skip flags let you reuse an existing lyric library or keep the result local.
+
+### Diagnostics – `providers` and `test`
+`apexmusic providers` prints every LLM provider with the reason it is or is not usable (`--json` for scripts), and
+`apexmusic test` checks the GPU and the providers.
+
+> **Paths.** Default folders in [`constants.py`](src/apexmusic/constants.py) (lyrics, ChromaDB, output) point at
+> `d:\dev\bots\apex\…`; every command has an option (`-d`, `--db-path`, `-o`) to use your own.
 
 ## Module Documentation
 
@@ -86,32 +210,22 @@ Main package initialization and metadata.
 
 **File**: `src/apexmusic/__init__.py`
 
-Version: 0.1.0  
+Version: see `apexmusic --version` (read from the installed package metadata)  
 Author: Jorge Albuquerque  
 Email: sonoriabr@gmail.com
 
 ### apexmusic.__main__
 
-Command-line interface implementation for Apex Music Machine.
+Command-line interface (built with [Typer](https://typer.tiangolo.com/)); registered as the `apexmusic` console script.
 
 **File**: `src/apexmusic/__main__.py`
 
-**Main Functions**:
+- A global callback resolves `--verbose`, `--provider` and `--model` into a small state object that every command reads.
+- Each command is a thin Typer function delegating to a `_handle_*` function that holds the logic and returns an exit code
+  (handlers are plain functions, easy to unit-test).
+- LLM objects are created only through `apexmusic.llm.chat.create_llm` (see below); nothing branches on provider names.
+- The `pipeline` command chains the handlers and stops with a clear message at the first failing step.
 
-#### `create_parser() -> argparse.ArgumentParser`
-Creates and configures the argument parser for the CLI.
-
-**Features**:
-- Handles version information
-- Supports verbose output flag
-- Configurable LLM provider (8 backends, auto-detected when not set; see `apexmusic providers`)
-- Model selection
-- Subcommands for different operations (chat, video, test)
-
-#### `main()`
-Main entry point for the CLI application. Parses arguments and dispatches to appropriate handlers.
-
-**Example Usage**:
 ```bash
 apexmusic --verbose chat
 apexmusic --provider ollama --model qwen3:8b video -f song.mp3
@@ -166,6 +280,33 @@ back; every failure is an `LLMError`). See the [llmrouter README](https://github
 for the complete API.
 
 ## LLM providers (llmrouter)
+
+All provider logic lives in a separate, reusable project: **[llmrouter](https://github.com/fortalbrz/llmrouter)** – "one chat
+interface, eight LLM backends, automatic provider detection – thread-safe and async". Apex depends on it directly from
+GitHub (`llmrouter[all] @ git+https://github.com/fortalbrz/llmrouter.git`, pinned by `uv.lock`) and only adds
+application defaults on top. The llmrouter README has the full guides (install and sign-in steps with screenshots for
+Claude, Antigravity and Codex), the Python API, the concurrency/async contract and troubleshooting.
+
+What this gives Apex: a Claude subscription, an API key, a Google AI plan, a ChatGPT plan or a local model all work with the
+same commands; batch jobs can share a chat across threads or use one per worker; async code never blocks its event loop;
+and transient failures (connection refused, HTTP 429/5xx) are retried before any output is produced.
+
+**Which provider?** Local providers (`ollama`, `llamacpp`) are free, private and offline; cloud providers are stronger
+at long-form creative writing. Subscription-backed ones (`claude-agent-*`, `antigravity`, `codex`) need no API billing but
+are meant for your own local automation. `apexmusic providers` shows what is usable on *this* machine:
+
+```text
+$ apexmusic providers
+LLM providers (auto-detection picks the first available, top to bottom):
+  1. [-- ] claude-agent-token   CLAUDE_CODE_OAUTH_TOKEN is not set
+  2. [-- ] claude-agent-login   claude CLI is not logged in (run: claude auth login)
+  3. [OK ] anthropic            ANTHROPIC_API_KEY is set
+  4. [OK ] gemini               GEMINI_API_KEY is set
+  5. [-- ] antigravity          agy found (...) but not signed in: run `agy` and finish the browser sign-in
+  6. [OK ] codex                signed in (API key) [SDK]
+  7. [OK ] ollama               server http://localhost:11434 reachable, 7 model(s) pulled
+  8. [-- ] llamacpp             server http://localhost:8080 not reachable (ConnectTimeout)
+```
 
 Every LLM-backed command (`chat`, `video`, `infer`, `lyrics`, ...) resolves its provider the same way.
 
@@ -617,49 +758,49 @@ generator.run(
 
 ```
 apexmusicmachine/
-├── src/
-│   └── apexmusic/
-│       ├── __init__.py                 # Package metadata
-│       ├── __main__.py                 # CLI entry point
-│       ├── constants.py                # Configuration constants
-│       ├── llm/
-│       │   ├── chat.py                 # Chat interfaces (OllamaChat, AbstractChat)
-│       │   ├── image.py                # Image generation (ImageGenerator)
-│       │   └── musicvideo.py           # Video director (MusicVideoDirector)
-│       └── processing/
-│           ├── bots.py                 # Browser automation (BrowserBot)
-│           └── video.py                # Video generator (MusicVideoGenerator)
-├── tests/
-│   ├── test_image.py                   # Image generation tests
-│   ├── test_llm.py                     # LLM tests
-│   └── test_musicvideo.py              # Music video tests
-├── build/                              # Build artifacts
-├── docs/                               # Documentation and samples
-├── pyproject.toml                      # Project configuration
-├── Makefile                            # Build automation
-└── README.md                           # This file
+├── src/apexmusic/
+│   ├── __init__.py                 # Package metadata
+│   ├── __main__.py                 # Typer CLI (all commands)
+│   ├── constants.py                # Defaults (models, servers, folders)
+│   ├── llm/
+│   │   ├── chat.py                 # create_llm(): thin layer over llmrouter + application model defaults
+│   │   ├── image.py                # ImageGenerator / VideoGenerator (diffusers)
+│   │   └── musicvideo.py           # MusicVideoDirector (LLM-planned scenes and prompts)
+│   └── processing/
+│       ├── lyrics.py               # Genius / AZLyrics downloader
+│       ├── inference.py            # LyricInferenceEngine (ChromaDB RAG + LLM)
+│       ├── translation.py          # LyricsTranslationService (title, analysis, post, translations)
+│       ├── suno.py                 # SunoGateway (Docker) + SunoClient (REST)
+│       ├── video.py                # MusicVideoGenerator
+│       ├── cartoonizer.py          # AnimeGAN + optional optical-flow stabilisation (NVDEC/NVENC)
+│       ├── youtube.py              # YouTubeUploader (OAuth, resumable upload)
+│       └── bots.py                 # BrowserBot
+├── tests/                          # pytest suite (LLM layer, translation, music video, image, cartoonizer, lyrics CLI)
+├── docs/                           # index.html (generated from this README), agent guides, samples
+├── batches/                        # Windows helper scripts (build, test, lyrics, bots)
+├── pyproject.toml / uv.lock        # dependencies (llmrouter is pinned from GitHub in the lock)
+├── ruff.toml                       # lint + format rules
+├── AGENTS.md / CLAUDE.md           # contributor guidelines
+└── README.md                       # this file
 ```
 
 ## Dependencies
 
 ### Core Dependencies
-- **requests** (>=2.32.0): HTTP library for API calls
-- **ollama** (>=0.6.0): Ollama Python client (also used for embeddings)
-- **llmrouter[all]** (from GitHub): provider-agnostic LLM chat - Claude Agent SDK / API, Gemini API / CLI, Ollama, llama.cpp ([repo](https://github.com/fortalbrz/llmrouter))
-- **diffusers** (>=0.36.0): Hugging Face diffusion models
-- **transformers** (>=5.2.0): Hugging Face transformers library
-- **accelerate** (>=1.12.0): PyTorch training optimization
-- **torch** (>=2.10.0): PyTorch deep learning framework
+- **typer**: the command-line interface
+- **llmrouter[all]** (from GitHub): provider-agnostic LLM chat – Claude Agent SDK / API, Gemini API, Antigravity CLI, OpenAI Codex, Ollama, llama.cpp ([repo](https://github.com/fortalbrz/llmrouter))
+- **ollama**: Ollama Python client (also used for the lyric embeddings)
+- **chromadb**: vector store for the lyric RAG
+- **diffusers**, **transformers**, **accelerate**, **torch**: image / video generation and the AnimeGAN cartoonizer
+- **requests**, **beautifulsoup4**: lyric download (Genius API, AZLyrics scraping) and the Suno gateway client
+- **google-api-python-client**, **google-auth-httplib2**, **google-auth-oauthlib**: YouTube upload
 
-### Optional Development Dependencies
-- **pytest** (>=7.0): Testing framework
-- **pytest-cov** (>=4.0): Code coverage measurement
-- **black** (>=23.0): Code formatter
-- **flake8** (>=6.0): Linter
-- **mypy** (>=1.0): Static type checker
+### Development Dependencies (`--extra dev`)
+- **pytest**, **pytest-cov**: tests and coverage
+- **ruff**: lint and format · **pyrefly**: type checking
 
-### Optional Runtime Dependencies
-- **selenium**: Browser automation (recommended for BrowserBot)
+### External tools
+- **FFmpeg / FFprobe** (NVENC for `cartoon`), **Docker** (Suno gateway), **Ollama** (embeddings and local LLMs), **Selenium** (optional, `bots`)
 
 ## Configuration
 
@@ -680,9 +821,16 @@ export LLAMACPP_SERVER="http://localhost:8080"
 export CLAUDE_MODEL="claude-sonnet-4-6"
 export OLLAMA_MODEL="qwen3:8b"
 export GEMINI_MODEL="gemini-3.5-flash"
+
+# Other pipeline steps
+export OLLAMA_EMBED_MODEL="qwen3-embedding:4b"   # lyric embeddings (always served by Ollama)
+export GENIUS_API_KEY="..."                      # download-lyrics (otherwise AZLyrics scraping)
+export SUNO_COOKIE="..."                         # generate-music / suno-gateway
+export SUNO_API_URL="http://localhost:3000"      # Suno gateway URL
+export YOUTUBE_CLIENT_SECRET="client_secret.json"   # upload-youtube (OAuth client secret)
 ```
 
-The complete variable list (`AGY_CLI_*`, `CODEX_*`, llama.cpp key, ...) is in the
+The complete LLM variable list (`AGY_CLI_*`, `CODEX_*`, llama.cpp key, ...) is in the
 [llmrouter README](https://github.com/fortalbrz/llmrouter#environment-variables).
 
 ### Default Settings
@@ -691,21 +839,14 @@ See [apexmusic.constants](src/apexmusic/constants.py) for default configuration 
 
 ## Testing
 
-Run the test suite:
-
 ```bash
-# Run all tests
-pytest
-
-# Run with coverage report
-pytest --cov=apexmusic
-
-# Run specific test file
-pytest tests/test_llm.py
-
-# Run with verbose output
-pytest -v
+uv run pytest                          # all tests (coverage gate: 90 % on src/apexmusic/llm)
+uv run pytest tests/test_llm.py -v     # one file
+uv run pytest -x                       # stop at the first failure
 ```
+
+The LLM tests use fakes and never touch the network or your credentials; the provider backends themselves are tested in the
+[llmrouter](https://github.com/fortalbrz/llmrouter) project.
 
 ## Usage Examples
 
@@ -725,21 +866,20 @@ generator.run(
 )
 ```
 
-### Interactive Chat Session
+### Chat with any LLM provider
 
 ```python
-from apexmusic.llm.chat import OllamaChat
+from apexmusic.llm.chat import create_llm
 
-chat = OllamaChat()
+chat = create_llm()                  # nothing set -> the first available provider (see `apexmusic providers`)
+# chat = create_llm("gemini")        # or choose one; create_llm("ollama", "qwen3:8b") also picks the model
 chat.set_system_message("You are a music production expert")
 
-while True:
-    user_input = input("You: ")
-    if user_input.lower() == "exit":
-        break
-    
-    response = chat.chat(user_input)
-    print(f"Assistant: {response}\n")
+while (user_input := input("You: ")).lower() != "exit":
+    print(f"Assistant: {chat.chat(user_input)}\n")
+
+# streaming and async are built in:
+#   for token in chat.chat_stream("..."): ...        reply = await chat.achat("...")
 ```
 
 ### Generate Images from Text
@@ -776,51 +916,52 @@ bot.open_browsers(
 
 ## Development
 
-### Code Quality
+Quality tooling is configured in [`ruff.toml`](ruff.toml) and [`pyproject.toml`](pyproject.toml); the contributor rules are
+in [AGENTS.md](AGENTS.md). When CI fails, fix in this order:
 
-Format code with Black:
 ```bash
-black src/ tests/
-```
-
-Lint with Flake8:
-```bash
-flake8 src/ tests/
-```
-
-Type check with mypy:
-```bash
-mypy src/
+uv run ruff format .
+uv run ruff check . --fix
+uv run pyrefly check
+uv run pytest -x
 ```
 
 ### Building
 
 ```bash
-# Build distribution packages
-python -m build
-
-# Or using Makefile
-make build
+uv build                        # sdist + wheel in dist/
+batches\build.bat               # Windows: builds, reinstalls and regenerates docs/index.html with Pandoc
 ```
+
+`docs/index.html` is generated from this README by `batches\build.bat` (`pandoc README.md … -o docs/index.html`).
 
 ## Author
 
 - **Jorge Albuquerque**
 - Email: sonoriabr@gmail.com
-- GitHub: [apexmusicmachine](https://github.com/yourusername/apexmusicmachine)
+- GitHub: [fortalbrz/apexmusicmachine](https://github.com/fortalbrz/apexmusicmachine)
+- Companion project: [fortalbrz/llmrouter](https://github.com/fortalbrz/llmrouter) – the LLM layer, reusable in other projects
 
 ## License
 
-[Add your license here]
+No license file is included in this repository yet; contact the author before reusing the code.
 
 ## Support
 
 For issues, questions, or feature requests:
-1. Check existing [issues](https://github.com/yourusername/apexmusicmachine/issues)
+1. Check existing [issues](https://github.com/fortalbrz/apexmusicmachine/issues)
 2. Create a new issue with detailed information
-3. Include error messages, Python version, and OS information
+3. Include error messages, Python version, and OS information (and the output of `apexmusic providers` for LLM problems)
 
 ## Changelog
+
+### Unreleased
+- All LLM access now goes through [llmrouter](https://github.com/fortalbrz/llmrouter): 8 providers (Claude Agent SDK token/login,
+  Claude API, Gemini API, Antigravity CLI, OpenAI Codex, Ollama, llama.cpp) with auto-detection when no provider is set
+- `--provider` and `lyrics --backend` no longer default to `ollama` / `claude`; global `--provider` / `--model` also apply to
+  `lyrics` and `infer-lyrics`
+- New `apexmusic providers` command; `apexmusic test` reports provider availability
+- Fixed a stray space in the default Ollama model name
 
 ### Version 0.1.0 (Alpha)
 - Initial release
@@ -829,8 +970,3 @@ For issues, questions, or feature requests:
 - Music video concept and scene generation
 - Browser automation utilities
 - Command-line interface
-
-
-
-
-
