@@ -944,7 +944,8 @@ batches\build.bat               # Windows: builds, reinstalls and regenerates do
 
 ## License
 
-No license file is included in this repository yet; contact the author before reusing the code.
+MIT – see [`LICENSE`](LICENSE). Copyright (c) 2026 Jorge Albuquerque. The companion project
+[llmrouter](https://github.com/fortalbrz/llmrouter) is MIT-licensed too.
 
 ## Support
 
