@@ -23,75 +23,58 @@ def _mock_chat(response: str = "mocked response") -> MagicMock:
 
 
 class TestConstructor(unittest.TestCase):
-    def test_defaults(self):
-        with patch.dict(os.environ, {}, clear=True):
-            svc = LyricsTranslationService()
-        self.assertEqual(svc._backend, "ollama")
+    def test_defaults_leave_provider_and_model_unset(self):
+        svc = LyricsTranslationService()
+        self.assertIsNone(svc._backend)  # unset -> auto-detection (or LLM_BACKEND) at chat creation
         self.assertIsNone(svc._model)
         self.assertEqual(svc.languages, ["es", "pt-BR", "de"])
-
-    def test_claude_backend_defaults_to_default_claude_model(self):
-        svc = LyricsTranslationService(backend="claude")
-        with (
-            patch.dict(os.environ, {"CLAUDE_TOKEN": "k"}, clear=True),
-            patch("apexmusic.processing.translation.ClaudeChat") as mock_claude,
-        ):
-            svc._create_chat()
-        mock_claude.assert_called_once_with(model=DEFAULT_CLAUDE_MODEL)
-
-    def test_ollama_model_resolves_default_when_env_unset(self):
-        svc = LyricsTranslationService(backend="ollama")
-        with (
-            patch.dict(os.environ, {}, clear=True),
-            patch("apexmusic.processing.translation.OllamaChat") as mock_ollama,
-        ):
-            svc._create_chat()
-        mock_ollama.assert_called_once_with(model=DEFAULT_OLLAMA_MODEL)
-
-    def test_ollama_model_honours_env(self):
-        svc = LyricsTranslationService(backend="ollama")
-        with (
-            patch.dict(os.environ, {"OLLAMA_MODEL": "my-model"}, clear=True),
-            patch("apexmusic.processing.translation.OllamaChat") as mock_ollama,
-        ):
-            svc._create_chat()
-        mock_ollama.assert_called_once_with(model="my-model")
-
-    def test_explicit_model_beats_env(self):
-        svc = LyricsTranslationService(backend="ollama", model="explicit")
-        with (
-            patch.dict(os.environ, {"OLLAMA_MODEL": "my-model"}, clear=True),
-            patch("apexmusic.processing.translation.OllamaChat") as mock_ollama,
-        ):
-            svc._create_chat()
-        mock_ollama.assert_called_once_with(model="explicit")
 
     def test_custom_languages(self):
         svc = LyricsTranslationService(languages=["fr", "ja"])
         self.assertEqual(svc.languages, ["fr", "ja"])
 
-    def test_backend_claude(self):
+    def test_backend_is_stored(self):
         svc = LyricsTranslationService(backend="claude")
-        self.assertEqual(svc._backend, "claude")
-
-    def test_backend_env_fallback(self):
-        with patch.dict(os.environ, {"LLM_BACKEND": "claude"}):
-            svc = LyricsTranslationService()
         self.assertEqual(svc._backend, "claude")
 
 
 class TestCreateChat(unittest.TestCase):
-    def test_creates_ollama_chat(self):
-        svc = LyricsTranslationService(backend="ollama")
-        with patch("apexmusic.processing.translation.OllamaChat") as mock_ollama:
-            svc._create_chat()
-            mock_ollama.assert_called_once()
+    def test_delegates_to_create_llm_with_backend_and_model(self):
+        svc = LyricsTranslationService(backend="gemini", model="gemini-x")
+        with patch("apexmusic.processing.translation.create_llm") as mock_create:
+            chat = svc._create_chat()
+        mock_create.assert_called_once_with("gemini", "gemini-x")
+        self.assertIs(chat, mock_create.return_value)
 
-    def test_creates_claude_chat(self):
-        svc = LyricsTranslationService(backend="claude")
-        with patch("apexmusic.processing.translation.ClaudeChat") as mock_claude:
+    def test_unset_backend_is_passed_through_for_auto_detection(self):
+        svc = LyricsTranslationService()
+        with patch("apexmusic.processing.translation.create_llm") as mock_create:
             svc._create_chat()
-            mock_claude.assert_called_once()
+        mock_create.assert_called_once_with(None, None)
+
+    def test_claude_default_model_is_the_application_default(self):
+        svc = LyricsTranslationService(backend="claude")
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k"}, clear=True):
+            chat = svc._create_chat()
+        self.assertEqual(chat.model, DEFAULT_CLAUDE_MODEL)
+
+    def test_ollama_default_model_is_the_application_default(self):
+        svc = LyricsTranslationService(backend="ollama")
+        with patch.dict(os.environ, {}, clear=True):
+            chat = svc._create_chat()
+        self.assertEqual(chat.model, DEFAULT_OLLAMA_MODEL)
+
+    def test_env_model_beats_application_default_and_explicit_beats_env(self):
+        with patch.dict(os.environ, {"OLLAMA_MODEL": "my-model"}, clear=True):
+            self.assertEqual(LyricsTranslationService(backend="ollama")._create_chat().model, "my-model")
+            self.assertEqual(
+                LyricsTranslationService(backend="ollama", model="explicit")._create_chat().model, "explicit"
+            )
+
+    def test_llm_backend_env_selects_the_provider(self):
+        with patch.dict(os.environ, {"LLM_BACKEND": "ollama"}, clear=True):
+            chat = LyricsTranslationService()._create_chat()
+        self.assertEqual(chat.provider.value, "ollama")
 
 
 class TestGenerateTitle(unittest.TestCase):

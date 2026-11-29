@@ -5,7 +5,7 @@ A dark music brand leveraging AI to generate creative music videos with LLM-powe
 ## Overview
 
 Apex Music Machine is a Python package that orchestrates the creation of music videos by combining:
-- **LLM services** (Ollama or Claude) for creative analysis and concept generation
+- **LLM services** (any of 8 providers via [`llmrouter`](https://github.com/fortalbrz/llmrouter): Claude Agent SDK / API, Gemini API, Antigravity CLI, OpenAI Codex, Ollama, llama.cpp) for creative analysis and concept generation
 - **Image generation** (Stable Diffusion via Hugging Face) for visual asset creation
 - **Video processing** for assembling music video concepts and sequences
 
@@ -13,7 +13,7 @@ Apex Music Machine is a Python package that orchestrates the creation of music v
 
 ### Prerequisites
 - Python 3.8+
-- Ollama (for local LLM support) or Claude API key
+- At least one LLM provider (see [LLM providers](#llm-providers-llmrouter)): a Claude login/token/API key, a Gemini key or CLI login, a local Ollama or a llama.cpp server
 - CUDA-capable GPU (recommended for image generation)
 
 ### Setup
@@ -28,17 +28,16 @@ pip install -e .
 pip install -e ".[dev]"
 ```
 
-3. Install Ollama (if using local model):
+3. Set up at least one LLM provider. `pip install` already pulls
+   [`llmrouter`](https://github.com/fortalbrz/llmrouter) (with all provider SDKs) straight from GitHub; you only
+   need credentials or a server. Check what is usable with `apexmusic providers`. Examples:
 ```bash
-# Visit https://ollama.ai for installation instructions
-# Then pull a model:
-ollama pull qwen3:8b
+# local: Ollama
+ollama pull qwen3:8b && ollama serve
+# cloud: Claude API key / Gemini API key / Claude subscription token (claude setup-token) ...
+export ANTHROPIC_API_KEY=sk-ant-...      # or GEMINI_API_KEY, CLAUDE_CODE_OAUTH_TOKEN
 ```
-
-4. Start Ollama server:
-```bash
-ollama serve
-```
+   Full guide: [LLM providers](#llm-providers-llmrouter).
 
 ## Quick Start
 
@@ -67,11 +66,13 @@ apexmusic [OPTIONS] COMMAND
 Options:
   --version              Show program version and exit
   -v, --verbose          Enable verbose output
-  --provider {ollama,claude}
-                         AI provider to use (default: ollama)
-  --model MODEL          AI model to use (default: qwen3:8b)
+  --provider NAME        LLM provider: claude-agent-token | claude-agent-login | claude |
+                         gemini | antigravity | codex | ollama | llamacpp
+                         (default: not set = auto-detect the first available, in that order)
+  --model MODEL          Model for the selected provider (default: the provider's default)
 
 Commands:
+  providers              Show which LLM providers are available
   chat                   Chat with the AI assistant
   video                  Create a music video from a music file
   test                   Run system tests
@@ -103,7 +104,7 @@ Creates and configures the argument parser for the CLI.
 **Features**:
 - Handles version information
 - Supports verbose output flag
-- Configurable AI provider (Ollama or Claude)
+- Configurable LLM provider (8 backends, auto-detected when not set; see `apexmusic providers`)
 - Model selection
 - Subcommands for different operations (chat, video, test)
 
@@ -114,6 +115,7 @@ Main entry point for the CLI application. Parses arguments and dispatches to app
 ```bash
 apexmusic --verbose chat
 apexmusic --provider ollama --model qwen3:8b video -f song.mp3
+apexmusic providers            # which LLM providers are usable right now
 ```
 
 ### apexmusic.constants
@@ -123,8 +125,9 @@ Configuration constants and defaults.
 **File**: `src/apexmusic/constants.py`
 
 **Constants**:
-- `DEFAULT_OLLAMA_MODEL = 'qwen3:8b'`: Default Ollama model name
+- `DEFAULT_OLLAMA_MODEL = 'qwen3.5:9b-q4_K_M'`: Default Ollama model name (application default; env `OLLAMA_MODEL` and `--model` override it)
 - `DEFAULT_OLLAMA_SERVER = 'http://localhost:11434'`: Default Ollama API endpoint
+- `DEFAULT_CLAUDE_MODEL = 'claude-sonnet-4-6'`: Default model of the `claude` (Anthropic API) provider
 
 ---
 
@@ -134,140 +137,80 @@ Handles interaction with language models and document processing.
 
 ### apexmusic.llm.chat
 
-Interactive chat interface for language models via Ollama or Claude API.
+Thin integration layer over [`llmrouter`](https://github.com/fortalbrz/llmrouter), the reusable package that
+holds every LLM provider implementation.
 
 **File**: `src/apexmusic/llm/chat.py`
 
-#### AbstractChat (Abstract Base Class)
+| Symbol | Description |
+|---|---|
+| `create_llm(provider=None, model=None, **kwargs)` | Create the chat backend. **Use this instead of instantiating provider classes.** |
+| `AbstractChat` | Alias of `llmrouter.BaseChat`: `chat()`, `chat_stream()`, `achat()`, `set_system_message()`, `get_history()`, `reset_conversation()`, `verify_connection()` |
+| `LLMError` | Raised for every LLM failure (alias of `llmrouter.LLMError`) |
+| `APEX_DEFAULT_MODELS` | Application model defaults per provider (`claude` → `DEFAULT_CLAUDE_MODEL`, `ollama` → `DEFAULT_OLLAMA_MODEL`) |
 
-Base class defining the interface for different chat implementations.
-
-**Abstract Methods**:
-
-##### `_verify_connection() -> bool`
-Verify connection to the chat service.
-
-**Returns**: `bool` - True if connection successful, False otherwise.
-
-##### `chat_stream(user_message: str, temperature: float = 0.7, max_tokens: Optional[int] = None) -> Generator[str, None, None]`
-Send message and stream response tokens.
-
-**Parameters**:
-- `user_message` (str): User's input message
-- `temperature` (float, optional): Sampling temperature (0.0 to 2.0). Default: 0.7
-  - Lower values (0.0): More deterministic/focused
-  - Higher values (1.5+): More creative/random
-- `max_tokens` (int, optional): Maximum tokens in response. None for no limit
-
-**Yields**: Individual response tokens as they arrive
-
-**Example**:
 ```python
-for token in chat.chat_stream("What is music?", temperature=0.8):
+from apexmusic.llm.chat import create_llm
+
+chat = create_llm()                      # nothing set -> auto-detect the first available provider
+chat = create_llm("ollama")              # explicit provider, application default model
+chat = create_llm("claude", "claude-sonnet-4-6")
+chat.set_system_message("You are a music theory expert. Be concise.")
+print(chat.chat("Write a song chorus about midnight"))
+for token in chat.chat_stream("And a bridge?"):
     print(token, end="")
 ```
 
-##### `chat(user_message: str, temperature: float = 0.7, max_tokens: Optional[int] = None) -> str`
-Send message and get complete response (non-streaming).
+All history, streaming and error semantics are those of `llmrouter.BaseChat` (a failed or aborted turn is rolled
+back; every failure is an `LLMError`). See the [llmrouter README](https://github.com/fortalbrz/llmrouter#readme)
+for the complete API.
 
-**Parameters**:
-- `user_message` (str): User's input message
-- `temperature` (float, optional): Sampling temperature. Default: 0.7
-- `max_tokens` (int, optional): Maximum tokens in response
+## LLM providers (llmrouter)
 
-**Returns**: Complete response from the model
+Every LLM-backed command (`chat`, `video`, `infer`, `lyrics`, ...) resolves its provider the same way.
 
-**Example**:
-```python
-response = chat.chat("Tell me about music generation")
-print(response)
+**Provider selection**
+
+1. A provider is set - `--backend NAME` (`infer` / `lyrics` only) or the global `--provider NAME`, else the
+   `LLM_BACKEND` environment variable, else `LLMROUTER_PROVIDER` (first one wins) -> that provider is used and
+   nothing is probed. `--model` works the same way (`--model` on the command, else the global `--model`).
+2. **Nothing is set** -> auto-detection: all providers are checked in the priority order below and the first
+   available one is used. If none works, the error lists the reason for each.
+
+| # | `--provider` | Backend | Credential / requirement |
+|---|---|---|---|
+| 1 | `claude-agent-token` | Claude Agent SDK | `CLAUDE_CODE_OAUTH_TOKEN` (create with `claude setup-token`) |
+| 2 | `claude-agent-login` | Claude Agent SDK | interactive login: `claude auth login` |
+| 3 | `claude` (= `anthropic`) | Claude API | `ANTHROPIC_API_KEY` |
+| 4 | `gemini` | Gemini API (`google-genai`) | `GEMINI_API_KEY` |
+| 5 | `antigravity` (alias `agy`) | Antigravity CLI via `subprocess` | install `agy` (Windows PowerShell `irm https://antigravity.google/cli/install.ps1 \| iex`; Linux/macOS/WSL `curl -fsSL https://antigravity.google/cli/install.sh \| bash`), then run `agy` once to sign in with Google |
+| 6 | `codex` | OpenAI Codex (official Python SDK `openai_codex` or CLI) | `npm install -g @openai/codex`, run `codex` and choose **Sign in with ChatGPT** (Plus / Pro / Business plans) |
+| 7 | `ollama` | Ollama server | `ollama serve` (`OLLAMA_SERVER`, default `http://localhost:11434`) |
+| 8 | `llamacpp` | llama.cpp `llama-server` | `llama-server -m model.gguf --jinja` (`LLAMACPP_SERVER`, default `http://localhost:8080`) |
+
+```bash
+apexmusic providers                       # table: which providers are usable and why not
+apexmusic providers --json                # machine-readable
+apexmusic chat                            # auto-detected provider
+apexmusic --provider gemini chat          # explicit provider
+apexmusic --provider ollama --model qwen3:8b lyrics "midnight rain"
+apexmusic lyrics "midnight rain" --backend claude
+LLM_BACKEND=ollama apexmusic infer "midnight rain"
 ```
 
-#### Instance Methods (Available in all implementations)
+**Models** - precedence, highest first: `--model` -> the provider's environment variable (`CLAUDE_MODEL`,
+`OLLAMA_MODEL`, `GEMINI_MODEL`, `LLAMACPP_MODEL`) -> the application default (`DEFAULT_CLAUDE_MODEL` for
+`claude`, `DEFAULT_OLLAMA_MODEL` for `ollama`) -> the provider's own default. Providers 1, 2, 4, 5 and 7 use
+their own default unless you pass a model.
 
-##### `reset_conversation() -> None`
-Clear conversation history.
+> **Behaviour change.** `--provider` used to default to `ollama` and `lyrics --backend` to `claude`. Both are now
+> *unset*, so the first available provider is auto-detected. To pin the old behaviour, pass
+> `--provider ollama` / `--backend claude` or set `LLM_BACKEND`.
 
-**Example**:
-```python
-chat.reset_conversation()  # Start fresh conversation
-```
-
-##### `get_history() -> List[Dict[str, str]]`
-Get conversation history.
-
-**Returns**: List of message dictionaries with "role" and "content" keys
-
-**Example**:
-```python
-history = chat.get_history()
-for message in history:
-    print(f"{message['role']}: {message['content']}")
-```
-
-##### `set_system_message(system_message: str) -> None`
-Set or update system message to guide model behavior.
-
-**Parameters**:
-- `system_message` (str): System prompt to guide model behavior
-
-**Example**:
-```python
-chat.set_system_message("You are a music theory expert. Be concise and educational.")
-```
-
-#### OllamaChat (Concrete Implementation)
-
-Chat interface for Ollama-hosted language models running locally.
-
-**Attributes**:
-- `model` (str): Name of the model to use (default: "qwen3:8b")
-- `base_url` (str): Base URL for Ollama API (default: "http://localhost:11434")
-- `client` (ollama.Client): Ollama client with 20-minute timeout
-- `conversation_history` (List[Dict[str, str]]): Chat history with role and content
-
-**Constructor**:
-```python
-def __init__(
-    self, 
-    model: str = DEFAULT_OLLAMA_MODEL, 
-    base_url: str = DEFAULT_OLLAMA_SERVER
-) -> None
-```
-
-**Parameters**:
-- `model` (str): Name of the Ollama model to use
-  - Can be set via environment variable `OLLAMA_MODEL`
-- `base_url` (str): Base URL for the Ollama API endpoint
-  - Can be set via environment variable `OLLAMA_SERVER`
-
-**Example**:
-```python
-from apexmusic.llm.chat import OllamaChat
-
-# Using defaults
-chat = OllamaChat()
-
-# Custom configuration
-chat = OllamaChat(
-    model="mistral:latest",
-    base_url="http://192.168.1.100:11434"
-)
-
-# Single message
-response = chat.chat("Write a song chorus about midnight")
-
-# Streaming response
-for token in chat.chat_stream("What is the future of AI in music?"):
-    print(token, end="", flush=True)
-
-# Maintain conversation context
-chat.set_system_message("You are a music producer")
-chat.chat("What makes a good beat?")
-chat.chat("How do I layer vocals?")  # Context maintained from previous message
-```
-
----
+Notes: Google ended "Sign in with Google" in the legacy Gemini CLI for individual accounts on 2026-06-18, so `gemini-cli`
+was replaced by `antigravity` (`agy`; the old name still works as a deprecated alias). The Agent SDK tiers, `antigravity` and `codex` do not support `temperature` / `max_tokens` (ignored); the Claude API
+tier never sends `temperature` (current Claude models reject it). See the
+[llmrouter provider guides](https://github.com/fortalbrz/llmrouter#provider-guides) for details.
 
 ### apexmusic.llm.image
 
@@ -701,7 +644,8 @@ apexmusicmachine/
 
 ### Core Dependencies
 - **requests** (>=2.32.0): HTTP library for API calls
-- **ollama** (>=0.6.0): Ollama Python client
+- **ollama** (>=0.6.0): Ollama Python client (also used for embeddings)
+- **llmrouter[all]** (from GitHub): provider-agnostic LLM chat - Claude Agent SDK / API, Gemini API / CLI, Ollama, llama.cpp ([repo](https://github.com/fortalbrz/llmrouter))
 - **diffusers** (>=0.36.0): Hugging Face diffusion models
 - **transformers** (>=5.2.0): Hugging Face transformers library
 - **accelerate** (>=1.12.0): PyTorch training optimization
@@ -722,10 +666,24 @@ apexmusicmachine/
 ### Environment Variables
 
 ```bash
-# Ollama settings
-export OLLAMA_MODEL="qwen3:8b"
+# Provider selection (all optional; unset = auto-detect, see "LLM providers")
+export LLM_BACKEND="ollama"            # same names as --provider; or LLMROUTER_PROVIDER
+
+# Credentials / servers, one block per provider you use
+export CLAUDE_CODE_OAUTH_TOKEN="..."   # claude-agent-token   (claude setup-token)
+export ANTHROPIC_API_KEY="sk-ant-..."  # claude (API)
+export GEMINI_API_KEY="..."            # gemini
 export OLLAMA_SERVER="http://localhost:11434"
+export LLAMACPP_SERVER="http://localhost:8080"
+
+# Model overrides (rank below --model, above the application defaults)
+export CLAUDE_MODEL="claude-sonnet-4-6"
+export OLLAMA_MODEL="qwen3:8b"
+export GEMINI_MODEL="gemini-3.5-flash"
 ```
+
+The complete variable list (`AGY_CLI_*`, `CODEX_*`, llama.cpp key, ...) is in the
+[llmrouter README](https://github.com/fortalbrz/llmrouter#environment-variables).
 
 ### Default Settings
 

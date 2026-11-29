@@ -1,308 +1,274 @@
 #!/usr/bin/env python3
-"""Unit tests for the chat module.
+"""Tests for the llmrouter integration layer (``apexmusic.llm.chat``) and the provider CLI wiring.
 
-Tests for AbstractChat, OllamaChat, and ClaudeChat classes.
+The provider backends themselves (Claude Agent SDK, Anthropic API, Gemini, Ollama, llama.cpp ...) are
+tested in the ``llmrouter`` package; here we verify the application contract: defaults, precedence,
+auto-detection only when nothing is set, and the CLI plumbing.
 """
 
-from unittest.mock import Mock, patch
+import json
+import sys
+from unittest.mock import patch
 
 import pytest
-import requests
+from llmrouter import LLMError, NoProviderAvailableError, Provider, ProviderStatus
+from llmrouter.providers import AnthropicChat, GeminiChat, OllamaChat
+from typer.testing import CliRunner
 
+from apexmusic import __main__ as cli
 from apexmusic.constants import DEFAULT_CLAUDE_MODEL, DEFAULT_OLLAMA_MODEL
-from apexmusic.llm.chat import ClaudeChat, LLMError, OllamaChat
+from apexmusic.llm.chat import APEX_DEFAULT_MODELS, AbstractChat, create_llm
 
 
-class TestAbstractChat:
-    """Tests for AbstractChat base class."""
+def _only_available(*available: Provider):
+    """Patch llmrouter's probe so exactly ``available`` providers look usable."""
 
-    def test_init(self):
-        """Test AbstractChat initialization."""
-        # Can't instantiate abstract class directly, so we test through subclass
-        chat = OllamaChat()
-        assert chat.conversation_history == []
+    def probe(provider):
+        from llmrouter import normalize_provider
 
-    def test_reset_conversation(self):
-        """Test resetting conversation history."""
-        chat = OllamaChat()
-        chat.conversation_history = [{"role": "user", "content": "test"}]
-        chat.reset_conversation()
-        assert chat.conversation_history == []
+        p = normalize_provider(provider)
+        return ProviderStatus(p, p in available, "stub")
 
-    def test_get_history(self):
-        """Test getting conversation history."""
-        chat = OllamaChat()
-        chat.conversation_history = [{"role": "user", "content": "test"}]
-        history = chat.get_history()
-        assert history == [{"role": "user", "content": "test"}]
-        # Verify it's a copy, not reference
-        history.append({"role": "assistant", "content": "response"})
-        assert len(chat.conversation_history) == 1
-
-    def test_set_system_message_new(self):
-        """Test setting system message when history is empty."""
-        chat = OllamaChat()
-        chat.set_system_message("You are helpful.")
-        assert len(chat.conversation_history) == 1
-        assert chat.conversation_history[0]["role"] == "system"
-        assert chat.conversation_history[0]["content"] == "You are helpful."
-
-    def test_set_system_message_replace(self):
-        """Test replacing existing system message."""
-        chat = OllamaChat()
-        chat.conversation_history = [
-            {"role": "system", "content": "Old system message"},
-            {"role": "user", "content": "test"},
-        ]
-        chat.set_system_message("New system message")
-        assert len(chat.conversation_history) == 2
-        assert chat.conversation_history[0]["role"] == "system"
-        assert chat.conversation_history[0]["content"] == "New system message"
-        assert chat.conversation_history[1]["role"] == "user"
+    return patch("llmrouter.registry.probe_provider", probe)
 
 
-class TestOllamaChat:
-    """Tests for OllamaChat class."""
+class TestApplicationDefaults:
+    def test_default_models_cover_the_two_providers_with_app_defaults(self):
+        assert APEX_DEFAULT_MODELS == {
+            Provider.ANTHROPIC: DEFAULT_CLAUDE_MODEL,
+            Provider.OLLAMA: DEFAULT_OLLAMA_MODEL,
+        }
 
-    def test_init_defaults(self):
-        """Test OllamaChat initialization with defaults."""
-        chat = OllamaChat()
-        assert chat.model == DEFAULT_OLLAMA_MODEL
-        assert chat.base_url == "http://localhost:11434"
-        assert chat.api_url == "http://localhost:11434/api/chat"
+    def test_ollama_default_model_has_no_stray_whitespace(self):
+        assert DEFAULT_OLLAMA_MODEL.strip() == DEFAULT_OLLAMA_MODEL
 
-    def test_init_custom_values(self):
-        """Test OllamaChat initialization with custom values."""
-        chat = OllamaChat(model="llama2", base_url="http://127.0.0.1:8080")
-        assert chat.model == "llama2"
-        assert chat.base_url == "http://127.0.0.1:8080"
-        assert chat.api_url == "http://127.0.0.1:8080/api/chat"
+    def test_abstract_chat_is_the_llmrouter_base(self):
+        from llmrouter import BaseChat
 
-    def test_init_empty_model_defaults(self, monkeypatch):
-        """Test that empty model name defaults to qwen2.5:14b."""
-        monkeypatch.delenv("OLLAMA_MODEL", raising=False)
-        chat = OllamaChat(model="", base_url="http://localhost:11434")
-        assert chat.model == DEFAULT_OLLAMA_MODEL
-
-    def test_init_none_model_defaults(self, monkeypatch):
-        """Test that None model name defaults to qwen2.5:14b."""
-        monkeypatch.delenv("OLLAMA_MODEL", raising=False)
-        chat = OllamaChat(model=None, base_url="http://localhost:11434")
-        assert chat.model == DEFAULT_OLLAMA_MODEL
-
-    def test_verify_connection_success(self):
-        """Test successful connection verification."""
-        chat = OllamaChat()
-        chat.client = Mock()
-        chat.client.list.return_value = []
-
-        assert chat._verify_connection() is True
-        chat.client.list.assert_called_once()
-
-    def test_verify_connection_failure(self):
-        """Test failed connection verification."""
-        chat = OllamaChat()
-        chat.client = Mock()
-        chat.client.list.side_effect = Exception("Connection error")
-
-        assert chat._verify_connection() is False
-
-    def test_chat_stream_success(self):
-        """Test successful chat stream."""
-        chat = OllamaChat()
-        chat.client = Mock()
-        chat.client.chat.return_value = [
-            {"message": {"content": "Hello"}},
-            {"message": {"content": " "}},
-            {"message": {"content": "world"}},
-        ]
-
-        result = list(chat.chat_stream("Hi"))
-        assert "".join(result) == "Hello world"
-        assert len(chat.conversation_history) == 2
-        assert chat.conversation_history[0]["role"] == "user"
-        assert chat.conversation_history[1]["role"] == "assistant"
-
-    def test_chat_stream_with_max_tokens(self):
-        """Test chat stream with max_tokens parameter."""
-        chat = OllamaChat()
-        chat.client = Mock()
-        chat.client.chat.return_value = [{"message": {"content": "test"}}]
-
-        list(chat.chat_stream("test", max_tokens=100))
-
-        call_args = chat.client.chat.call_args
-        options = call_args[1]["options"]
-        assert options["num_predict"] == 100
-
-    def test_chat_non_streaming(self):
-        """Test non-streaming chat method."""
-        chat = OllamaChat()
-        chat.client = Mock()
-        chat.client.chat.return_value = [{"message": {"content": "response"}}]
-
-        result = chat.chat("test message")
-        assert result == "response"
-
-    def test_chat_stream_request_exception(self):
-        """Test chat stream with request exception."""
-        chat = OllamaChat()
-        chat.client = Mock()
-        chat.client.chat.side_effect = Exception("Network error")
-
-        with pytest.raises(LLMError, match="Error communicating with Ollama"):
-            list(chat.chat_stream("test"))
-        assert chat.conversation_history == []
+        assert AbstractChat is BaseChat
 
 
-class TestClaudeChat:
-    """Tests for ClaudeChat class."""
-
-    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
-    def test_init_success(self):
-        """Test ClaudeChat initialization with API key."""
-        chat = ClaudeChat()
-        assert chat.api_key == "test-key"
-        assert chat.model == DEFAULT_CLAUDE_MODEL
-        assert chat.api_url == "https://api.anthropic.com/v1/messages"
-
-    @patch.dict("os.environ", {}, clear=True)
-    def test_init_missing_api_key(self):
-        """Test ClaudeChat initialization without API key."""
-        with pytest.raises(ValueError, match="ANTHROPIC_API_KEY environment variable is not set"):
-            ClaudeChat()
-
-    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
-    def test_init_custom_model(self):
-        """Test ClaudeChat initialization with custom model."""
-        chat = ClaudeChat(model="claude-3-opus-20240229")
-        assert chat.model == "claude-3-opus-20240229"
-
-    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
-    @patch("requests.post")
-    def test_verify_connection_success(self, mock_post):
-        """Test successful Claude API connection verification."""
-        mock_response = Mock()
-        mock_response.status_code = 200
-        mock_post.return_value = mock_response
-
-        chat = ClaudeChat()
-        assert chat._verify_connection() is True
-
-    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
-    @patch("requests.post")
-    def test_verify_connection_failure(self, mock_post):
-        """Test failed Claude API connection verification."""
-        mock_post.side_effect = Exception("API error")
-
-        chat = ClaudeChat()
-        assert chat._verify_connection() is False
-
-    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
-    @patch("requests.post")
-    def test_chat_stream_success(self, mock_post):
-        """Test successful Claude chat stream."""
-        chat = ClaudeChat()
-
-        mock_response = Mock()
-        mock_response.iter_lines.return_value = [
-            b'data: {"delta": {"text": "Hello"}}',
-            b'data: {"delta": {"text": " "}}',
-            b'data: {"delta": {"text": "Claude"}}',
-        ]
-        mock_post.return_value = mock_response
-
-        result = list(chat.chat_stream("Hi"))
-        assert "".join(result) == "Hello Claude"
-        assert len(chat.conversation_history) == 2
-        assert chat.conversation_history[0]["role"] == "user"
-        assert chat.conversation_history[1]["role"] == "assistant"
-
-    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
-    @patch("requests.post")
-    def test_chat_stream_with_temperature(self, mock_post):
-        """Test chat stream with temperature parameter."""
-        chat = ClaudeChat()
-        mock_response = Mock()
-        mock_response.iter_lines.return_value = [b'data: {"delta": {"text": "test"}}']
-        mock_post.return_value = mock_response
-
-        list(chat.chat_stream("test", temperature=0.5))
-
-        call_args = mock_post.call_args
-        payload = call_args[1]["json"]
-        assert abs(payload["temperature"] - 0.5) < 1e-9
-
-    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
-    @patch("requests.post")
-    def test_chat_non_streaming(self, mock_post):
-        """Test non-streaming Claude chat method."""
-        chat = ClaudeChat()
-        mock_response = Mock()
-        mock_response.iter_lines.return_value = [b'data: {"delta": {"text": "response"}}']
-        mock_post.return_value = mock_response
-
-        result = chat.chat("test message")
-        assert result == "response"
-
-    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
-    def test_init_empty_model_defaults_to_sonnet(self):
-        """Test that an empty model falls back to the default Claude model."""
-        chat = ClaudeChat(model="")
+class TestExplicitProvider:
+    def test_claude_alias_is_the_anthropic_api_with_the_app_model(self, monkeypatch):
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+        chat = create_llm("claude")
+        assert isinstance(chat, AnthropicChat)
         assert chat.model == DEFAULT_CLAUDE_MODEL
 
-    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
-    def test_parse_sse_line_none(self):
-        """Test _parse_sse_line with None input returns empty string."""
-        assert ClaudeChat._parse_sse_line(None) == ""
+    def test_ollama_with_the_app_model(self):
+        chat = create_llm("ollama")
+        assert isinstance(chat, OllamaChat)
+        assert chat.model == DEFAULT_OLLAMA_MODEL
 
-    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
-    def test_parse_sse_line_invalid_json(self):
-        """Test _parse_sse_line with invalid JSON returns empty string."""
-        assert ClaudeChat._parse_sse_line(b"data: {invalid json}") == ""
+    def test_env_model_beats_the_app_default(self, monkeypatch):
+        monkeypatch.setenv("OLLAMA_MODEL", "from-env")
+        assert create_llm("ollama").model == "from-env"
 
-    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
-    @patch("requests.post")
-    def test_chat_stream_connection_error(self, mock_post):
-        """Test chat stream when request raises RequestException."""
-        mock_post.side_effect = requests.exceptions.RequestException("Network error")
-        chat = ClaudeChat()
-        with pytest.raises(LLMError, match="Error communicating with Claude API"):
-            list(chat.chat_stream("test"))
-        assert chat.conversation_history == []
+    def test_explicit_model_beats_env(self, monkeypatch):
+        monkeypatch.setenv("OLLAMA_MODEL", "from-env")
+        assert create_llm("ollama", "explicit").model == "explicit"
 
-    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
-    @patch("requests.post")
-    def test_chat_stream_http_error_includes_api_message(self, mock_post):
-        """The API's error message (e.g. low credit balance) must reach the caller."""
-        response = requests.models.Response()
-        response.status_code = 400
-        response._content = (
-            b'{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low"}}'
-        )
-        mock_post.return_value = response
-        chat = ClaudeChat()
-        with pytest.raises(LLMError, match="credit balance is too low"):
-            chat.chat("test")
+    def test_blank_model_means_default(self):
+        assert create_llm("ollama", "   ").model == DEFAULT_OLLAMA_MODEL
 
-    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
-    @patch("requests.post")
-    def test_chat_stream_http_error_non_json_body(self, mock_post):
-        """A non-JSON error body falls back to the raw response text."""
-        response = requests.models.Response()
-        response.status_code = 502
-        response._content = b"Bad Gateway"
-        mock_post.return_value = response
-        chat = ClaudeChat()
-        with pytest.raises(LLMError, match="Bad Gateway"):
-            chat.chat("test")
+    def test_provider_without_app_default_uses_its_own(self, monkeypatch):
+        monkeypatch.setenv("GEMINI_API_KEY", "k")
+        chat = create_llm("gemini")
+        assert isinstance(chat, GeminiChat)
+        assert chat.model == "gemini-3.5-flash"
+
+    def test_provider_options_are_forwarded(self):
+        chat = create_llm("ollama", base_url="http://box:1/")
+        assert isinstance(chat, OllamaChat)
+        assert chat.base_url == "http://box:1"
+
+    def test_explicit_provider_is_never_probed(self):
+        with patch("llmrouter.registry.probe_provider", side_effect=AssertionError("must not probe")):
+            create_llm("ollama")
+
+    def test_unknown_provider_is_an_error_not_a_fallback(self):
+        with _only_available(Provider.OLLAMA), pytest.raises(LLMError, match="Unknown provider"):
+            create_llm("openai")
 
 
-class TestOllamaChatBaseUrl:
-    def test_init_empty_base_url_defaults(self, monkeypatch):
-        """Test that empty base_url defaults to server constant."""
-        from apexmusic.constants import DEFAULT_OLLAMA_SERVER
+class TestEnvironmentSelection:
+    def test_llm_backend_env_is_honoured(self, monkeypatch):
+        monkeypatch.setenv("LLM_BACKEND", "ollama")
+        assert create_llm().provider is Provider.OLLAMA
 
-        monkeypatch.delenv("OLLAMA_SERVER", raising=False)
-        chat = OllamaChat(base_url="")
-        assert chat.base_url == DEFAULT_OLLAMA_SERVER
+    def test_explicit_provider_beats_llm_backend_env(self, monkeypatch):
+        monkeypatch.setenv("LLM_BACKEND", "ollama")
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+        assert create_llm("claude").provider is Provider.ANTHROPIC
+
+    def test_llmrouter_provider_env_is_honoured(self, monkeypatch):
+        monkeypatch.setenv("LLMROUTER_PROVIDER", "ollama")
+        assert create_llm().provider is Provider.OLLAMA
+
+
+class TestAutoDetection:
+    def test_unset_provider_auto_detects_in_priority_order(self, monkeypatch):
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+        with _only_available(Provider.ANTHROPIC, Provider.OLLAMA):
+            chat = create_llm()
+        assert chat.provider is Provider.ANTHROPIC  # Claude API outranks local Ollama
+        assert chat.model == DEFAULT_CLAUDE_MODEL
+
+    def test_falls_through_to_local_ollama(self):
+        with _only_available(Provider.OLLAMA):
+            chat = create_llm("", "")
+        assert chat.provider is Provider.OLLAMA
+        assert chat.model == DEFAULT_OLLAMA_MODEL
+
+    def test_nothing_available_is_a_clear_error(self):
+        with _only_available(), pytest.raises(NoProviderAvailableError, match="claude-agent-token"):
+            create_llm()
+
+
+class TestCliWiring:
+    def test_state_defaults_mean_auto_detect(self):
+        assert not cli._State().provider
+        assert not cli._State().model
+
+    def test_get_llm_uses_cli_state(self, monkeypatch):
+        monkeypatch.setattr(cli, "_state", cli._State(provider="ollama", model="m1"))
+        chat = cli._get_llm()
+        assert (chat.provider, chat.model) == (Provider.OLLAMA, "m1")
+
+    def test_get_llm_arguments_override_state(self, monkeypatch):
+        monkeypatch.setattr(cli, "_state", cli._State(provider="ollama", model="m1"))
+        assert cli._get_llm("ollama", "m2").model == "m2"
+
+    def test_providers_command_table(self):
+        statuses = [
+            ProviderStatus(Provider.ANTHROPIC, True, "key set"),
+            ProviderStatus(Provider.OLLAMA, False, "down"),
+        ]
+        with patch("llmrouter.probe_providers", return_value=statuses):
+            result = CliRunner().invoke(cli.app, ["providers"])
+        assert result.exit_code == 0
+        assert "1. [OK ] anthropic" in result.output
+        assert "2. [-- ] ollama" in result.output
+
+    def test_providers_command_json_and_exit_code_when_none_available(self):
+        statuses = [ProviderStatus(Provider.OLLAMA, False, "down")]
+        with patch("llmrouter.probe_providers", return_value=statuses):
+            result = CliRunner().invoke(cli.app, ["providers", "--json"])
+        assert result.exit_code == 1
+        assert json.loads(result.output) == [{"provider": "ollama", "available": False, "detail": "down"}]
+
+    def test_global_provider_option_defaults_to_unset_and_is_applied(self, monkeypatch):
+        monkeypatch.setattr(cli, "_state", cli._State())
+        seen = {}
+        monkeypatch.setattr(cli, "_handle_providers", lambda **_kw: seen.update(state=cli._state) or 0)
+        CliRunner().invoke(cli.app, ["providers"])
+        assert not seen["state"].provider
+        assert not seen["state"].model
+        CliRunner().invoke(cli.app, ["--provider", "gemini", "--model", "g1", "providers"])
+        assert (seen["state"].provider, seen["state"].model) == ("gemini", "g1")
+
+
+class _FakeChat:
+    def __init__(self, *, connected: bool, provider: Provider = Provider.OLLAMA, model: str = "m") -> None:
+        self.provider, self.model, self._connected = provider, model, connected
+
+    def verify_connection(self) -> bool:
+        return self._connected
+
+
+class TestChatHandler:
+    def test_no_usable_provider_returns_1(self):
+        with patch.object(cli, "_get_llm", side_effect=NoProviderAvailableError([])):
+            assert cli._handle_chat() == 1
+
+    def test_unreachable_ollama_prints_the_hint_and_returns_1(self, capsys):
+        with patch.object(cli, "_get_llm", return_value=_FakeChat(connected=False, model="qwen")):
+            assert cli._handle_chat("ollama", "qwen") == 1
+        out = capsys.readouterr().out
+        assert "ollama serve" in out
+        assert "ollama pull qwen" in out
+
+    def test_unreachable_other_provider_returns_1_without_ollama_hint(self, capsys):
+        fake = _FakeChat(connected=False, provider=Provider.GEMINI, model="g")
+        with patch.object(cli, "_get_llm", return_value=fake):
+            assert cli._handle_chat("gemini") == 1
+        assert "ollama serve" not in capsys.readouterr().out
+
+    def test_connected_runs_the_loop(self):
+        fake = _FakeChat(connected=True)
+        with (
+            patch.object(cli, "_get_llm", return_value=fake),
+            patch.object(cli.typer, "prompt", return_value=""),
+            patch.object(cli, "_chat_loop", return_value=0) as loop,
+        ):
+            assert cli._handle_chat() == 0
+        loop.assert_called_once_with(fake, "")
+
+
+class TestLyricsCommandsProviderPrecedence:
+    """``lyrics`` and ``infer-lyrics``: command options, else the global --provider/--model, else unset."""
+
+    @pytest.mark.parametrize(
+        ("command", "handler"),
+        [("lyrics", "_handle_new_lyrics_data"), ("infer-lyrics", "_handle_infer_lyrics")],
+    )
+    def test_nothing_set_means_auto_detection(self, monkeypatch, command, handler):
+        monkeypatch.setattr(cli, "_state", cli._State())
+        seen = {}
+        monkeypatch.setattr(cli, handler, lambda **kw: seen.update(kw) or 0)
+        assert CliRunner().invoke(cli.app, [command, "rain"]).exit_code == 0
+        assert seen["backend"] is None  # unset -> create_llm auto-detects (no hard-coded "claude"/"ollama")
+        assert seen["model"] is None
+
+    @pytest.mark.parametrize(
+        ("command", "handler"),
+        [("lyrics", "_handle_new_lyrics_data"), ("infer-lyrics", "_handle_infer_lyrics")],
+    )
+    def test_global_provider_and_model_apply(self, monkeypatch, command, handler):
+        seen = {}
+        monkeypatch.setattr(cli, handler, lambda **kw: seen.update(kw) or 0)
+        result = CliRunner().invoke(cli.app, ["--provider", "gemini", "--model", "g1", command, "rain"])
+        assert result.exit_code == 0
+        assert (seen["backend"], seen["model"]) == ("gemini", "g1")
+
+    @pytest.mark.parametrize(
+        ("command", "handler"),
+        [("lyrics", "_handle_new_lyrics_data"), ("infer-lyrics", "_handle_infer_lyrics")],
+    )
+    def test_command_options_beat_global_options(self, monkeypatch, command, handler):
+        seen = {}
+        monkeypatch.setattr(cli, handler, lambda **kw: seen.update(kw) or 0)
+        args = ["--provider", "gemini", "--model", "g1", command, "rain", "--backend", "ollama", "--model", "m2"]
+        assert CliRunner().invoke(cli.app, args).exit_code == 0
+        assert (seen["backend"], seen["model"]) == ("ollama", "m2")
+
+
+class TestNewProviders:
+    """The two providers added in llmrouter 0.3.0 resolve through the application layer."""
+
+    def test_antigravity_and_its_agy_alias(self, monkeypatch):
+        monkeypatch.setenv("AGY_CLI_PATH", sys.executable)  # any existing executable stands in for agy
+        from llmrouter.providers import AntigravityChat
+
+        for name in ("antigravity", "agy"):
+            chat = create_llm(name)
+            assert isinstance(chat, AntigravityChat)
+            assert chat.provider is Provider.ANTIGRAVITY
+            assert not chat.model  # no application default: the CLI's own default model
+
+    def test_codex(self):
+        from llmrouter.providers import CodexChat
+
+        chat = create_llm("codex")
+        assert isinstance(chat, CodexChat)
+        assert chat.provider is Provider.CODEX
+
+    def test_codex_comes_right_before_ollama_in_auto_detection(self):
+        with _only_available(Provider.CODEX, Provider.OLLAMA):
+            assert create_llm().provider is Provider.CODEX
+        with _only_available(Provider.OLLAMA, Provider.LLAMACPP):
+            assert create_llm().provider is Provider.OLLAMA
+
+    def test_legacy_gemini_cli_name_still_resolves_to_antigravity(self, monkeypatch):
+        monkeypatch.setenv("AGY_CLI_PATH", sys.executable)
+        assert create_llm("gemini-cli").provider is Provider.ANTIGRAVITY

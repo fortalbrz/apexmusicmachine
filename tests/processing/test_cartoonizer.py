@@ -13,9 +13,18 @@ from torch import nn
 # torchvision is an optional heavy dep; mock it before importing cartoonizer so
 # the module-level `from torchvision.models.optical_flow import …` doesn't fail.
 _mock_tv = MagicMock()
-sys.modules.setdefault("torchvision", _mock_tv)
-sys.modules.setdefault("torchvision.models", _mock_tv.models)
-sys.modules.setdefault("torchvision.models.optical_flow", _mock_tv.models.optical_flow)
+_STUBBED = [
+    name
+    for name in ("torchvision", "torchvision.models", "torchvision.models.optical_flow")
+    if name not in sys.modules
+]
+_STUBS = {
+    "torchvision": _mock_tv,
+    "torchvision.models": _mock_tv.models,
+    "torchvision.models.optical_flow": _mock_tv.models.optical_flow,
+}
+for _name in _STUBBED:
+    sys.modules[_name] = _STUBS[_name]
 
 from apexmusic.processing.cartoonizer import (  # noqa: E402
     CartoonizerPipeline,
@@ -28,6 +37,11 @@ from apexmusic.processing.cartoonizer import (  # noqa: E402
     TemporalStabilizedAnimeGAN,
     VideoMetadata,
 )
+
+# The stubs are only needed while cartoonizer is imported (it keeps its own references). Leaving a
+# MagicMock "torchvision" in sys.modules breaks any later `import diffusers` in the same session.
+for _name in _STUBBED:
+    sys.modules.pop(_name, None)
 
 # =====================================================================
 # Mocks Auxiliares para Redes Neurais (dispensam download de pesos)

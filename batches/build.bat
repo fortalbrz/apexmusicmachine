@@ -10,7 +10,7 @@ pip uninstall apexmusic -y 2>nul
 cd %~dp0..\
 uv build
 
-for %%A in ("%~dp0..\dist\*.tar.gz") do pip install %%~fA[dev]
+for %%A in ("%~dp0..\dist\*.tar.gz") do pip install %%~fA[dev] --upgrade
 
 REM uv pip install . --system --force-reinstall
 REM uv pip install -e %~dp0\ --system

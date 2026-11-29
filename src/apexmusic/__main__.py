@@ -17,19 +17,14 @@ import logging
 import os
 import re
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
-from apexmusic.constants import (
-    DEFAULT_OLLAMA_MODEL,
-    DEFAULT_OUTPUT_LYRICS_DIR,
-    DEFAULT_SAMPLE_LYRICS_DIR,
-    DEFAULT_VECTORDB_DIR,
-)
+from apexmusic.constants import DEFAULT_OUTPUT_LYRICS_DIR, DEFAULT_SAMPLE_LYRICS_DIR, DEFAULT_VECTORDB_DIR
 
 warnings.filterwarnings("ignore")
 logger = logging.getLogger(__name__)
@@ -44,8 +39,8 @@ __all__ = ["app", "main"]
 @dataclass
 class _State:
     verbose: bool = False
-    provider: str = "ollama"
-    model: str = field(default_factory=lambda: DEFAULT_OLLAMA_MODEL)
+    provider: str = ""  # "" = not set → auto-detect the first available LLM provider
+    model: str = ""  # "" = provider default
 
 
 _state = _State()
@@ -95,8 +90,17 @@ app = typer.Typer(
 @app.callback()
 def _configure(
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Enable verbose output")] = False,
-    provider: Annotated[str, typer.Option("--provider", help="AI provider: ollama | claude")] = "ollama",
-    model: Annotated[str, typer.Option("--model", help="AI model to use")] = DEFAULT_OLLAMA_MODEL,
+    provider: Annotated[
+        str,
+        typer.Option(
+            "--provider",
+            help=(
+                "LLM provider: claude-agent-token | claude-agent-login | claude (Anthropic API) | gemini | "
+                "antigravity | codex | ollama | llamacpp. Not set = auto-detect the first available, in that order."
+            ),
+        ),
+    ] = "",
+    model: Annotated[str, typer.Option("--model", help="Model for the provider (default: provider default)")] = "",
     version: Annotated[bool, typer.Option("--version", help="Show version")] = False
 ) -> None:
     """Apex Music Machine — AI Music with Soul."""
@@ -120,18 +124,10 @@ def _configure(
 
 
 def _get_llm(provider: str = "", model: str = ""):
-    """Instantiate the configured LLM chat backend."""
-    p = provider or _state.provider
-    m = model or _state.model
-    match p:
-        case "claude":
-            from apexmusic.llm.chat import ClaudeChat
+    """Instantiate the configured LLM chat backend (auto-detected when no provider is set)."""
+    from apexmusic.llm.chat import create_llm
 
-            return ClaudeChat(model=m)
-        case _:
-            from apexmusic.llm.chat import OllamaChat
-
-            return OllamaChat(model=m)
+    return create_llm(provider or _state.provider, model or _state.model)
 
 
 class _PipelineError(Exception):
@@ -249,30 +245,35 @@ def _require_video(base: Path) -> Path:
 
 
 def _handle_chat(
-    provider: str = "ollama",
-    model: str = DEFAULT_OLLAMA_MODEL,
+    provider: str = "",
+    model: str = "",
     verbose: bool = False,
 ) -> int:
     """Run the interactive chat session.
 
     Args:
-        provider: AI backend name.
-        model: Model identifier.
+        provider: LLM provider name; blank auto-detects the first available one.
+        model: Model identifier; blank uses the provider default.
         verbose: Print extra status messages.
 
     Returns:
         Exit code (0 = success).
     """
-    from apexmusic.llm.chat import AbstractChat
+    from apexmusic.llm.chat import AbstractChat, LLMError
 
-    chat: AbstractChat = _get_llm(provider, model)
+    try:
+        chat: AbstractChat = _get_llm(provider, model)
+    except LLMError as exc:
+        logger.error("%s - run 'apexmusic providers' to see what is available.", exc)
+        return 1
 
-    typer.echo(f"Verifying connection to {provider}…")
-    if not chat._verify_connection():
-        logger.error("Cannot connect to %s.", provider)
-        if provider == "ollama":
+    name = chat.provider.value
+    typer.echo(f"Verifying connection to {name} ({chat.model or 'default model'})…")
+    if not chat.verify_connection():
+        logger.error("Cannot connect to %s.", name)
+        if name == "ollama":
             typer.echo("Run: ollama serve")
-            typer.echo(f"Then: ollama pull {model}")
+            typer.echo(f"Then: ollama pull {chat.model}")
         return 1
     if verbose:
         typer.echo("Connected.")
@@ -285,6 +286,28 @@ def _handle_chat(
         typer.echo("=" * 70)
 
     return _chat_loop(chat, system_prompt)
+
+
+def _handle_providers(as_json: bool = False) -> int:
+    """Show which LLM providers are usable right now, in auto-detection priority order.
+
+    Args:
+        as_json: Emit machine-readable JSON instead of a table.
+
+    Returns:
+        Exit code (0 when at least one provider is available, 1 otherwise).
+    """
+    from llmrouter import probe_providers
+
+    statuses = probe_providers()
+    if as_json:
+        typer.echo(json.dumps([s.to_dict() for s in statuses], indent=2))
+    else:
+        typer.echo("LLM providers (auto-detection picks the first available, top to bottom):")
+        for index, status in enumerate(statuses, start=1):
+            mark = "OK " if status.available else "-- "
+            typer.echo(f"  {index}. [{mark}] {status.provider.value:<20} {status.detail}")
+    return 0 if any(s.available for s in statuses) else 1
 
 
 def _handle_video(
@@ -398,7 +421,7 @@ def _handle_bots(verbose: bool = False, urls_file: str = "") -> int:
 
 
 def _handle_test(verbose: bool = False) -> int:
-    """Run system health checks for GPU and Ollama.
+    """Run system health checks for the GPU and the LLM providers.
 
     Args:
         verbose: Print extra status messages.
@@ -420,15 +443,17 @@ def _handle_test(verbose: bool = False) -> int:
         logger.exception("GPU verification failed")
 
     try:
-        from apexmusic.llm.chat import OllamaChat
+        from llmrouter import probe_providers
 
-        chat = OllamaChat(model=DEFAULT_OLLAMA_MODEL)
-        if chat._verify_connection():
-            logger.info("Ollama server is running!")
-        else:
-            logger.error("Cannot connect to Ollama — run: ollama serve")
+        statuses = probe_providers()
+        for status in statuses:
+            logger.info(
+                "LLM provider %-20s %s: %s", status.provider.value, "OK" if status.available else "--", status.detail
+            )
+        if not any(status.available for status in statuses):
+            logger.error("No LLM provider available — run: apexmusic providers")
     except Exception:
-        logger.exception("Ollama check failed")
+        logger.exception("LLM provider check failed")
 
     if verbose:
         typer.echo("System test completed.")
@@ -464,16 +489,16 @@ def _handle_infer_lyrics(
     output_file: str,
     backend: str | None = None,
 ) -> int:
-    """Generate new lyrics via ChromaDB + Ollama/Claude RAG.
+    """Generate new lyrics via ChromaDB + LLM RAG.
 
     Args:
         topic: Theme or description for the new song.
         lyrics_dir: Folder containing indexed ``.md`` lyric files.
         db_path: ChromaDB storage directory.
-        model: Model override (Ollama model or Claude model ID).
+        model: Model override (model ID of the selected provider).
         reindex: Force re-embedding of all lyrics.
         output_file: Write generated lyrics here (stdout if empty).
-        backend: LLM backend — ``"ollama"`` or ``"claude"``.
+        backend: LLM provider name (``"claude"``, ``"gemini"``, ``"ollama"``, ...); blank auto-detects.
 
     Returns:
         Exit code.
@@ -515,16 +540,16 @@ def _handle_new_lyrics_data(
     output_path: str,
     backend: str | None = None,
 ) -> int:
-    """Generate new lyrics via ChromaDB + Ollama/Claude RAG (with translations).
+    """Generate new lyrics via ChromaDB + LLM RAG (with translations).
 
     Args:
         topic: Theme or description for the new song.
         lyrics_dir: Folder containing indexed ``.md`` lyric files.
         db_path: ChromaDB storage directory.
-        model: Model override (Ollama model or Claude model ID).
+        model: Model override (model ID of the selected provider).
         reindex: Force re-embedding of all lyrics.
         output_path: Directory to write the ``<title>.json`` package into (stdout if empty).
-        backend: LLM backend — ``"ollama"`` or ``"claude"``.
+        backend: LLM provider name (``"claude"``, ``"gemini"``, ``"ollama"``, ...); blank auto-detects.
 
     Returns:
         Exit code.
@@ -856,6 +881,14 @@ def version_cmd() -> None:
 
 
 @app.command()
+def providers(
+    as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output")] = False,
+) -> None:
+    """Show which LLM providers are available (see --provider for choosing one)."""
+    raise typer.Exit(code=_handle_providers(as_json=as_json))
+
+
+@app.command()
 def chat() -> None:
     """Interactive chat with the AI assistant."""
     raise typer.Exit(
@@ -899,7 +932,7 @@ def bots(
 
 @app.command()
 def test() -> None:
-    """Run system health checks (GPU, Ollama)."""
+    """Run system health checks (GPU, LLM providers)."""
     raise typer.Exit(code=_handle_test(verbose=_state.verbose))
 
 
@@ -926,19 +959,21 @@ def infer_lyrics_cmd(
     ] = DEFAULT_SAMPLE_LYRICS_DIR,
     db_path: Annotated[str, typer.Option("--db-path", help="ChromaDB storage directory")] = DEFAULT_VECTORDB_DIR,
     model: Annotated[
-        str | None, typer.Option("--model", help="Model override (Ollama model or Claude model ID)")
+        str | None, typer.Option("--model", help="Model override (model ID of the selected provider)")
     ] = None,
     reindex: Annotated[bool, typer.Option("--reindex", help="Force re-index all lyrics")] = False,
     output: Annotated[str, typer.Option("--output", "-o", help="Save generated lyrics to this file")] = "",
     backend: Annotated[
-        str | None, typer.Option("--backend", "-b", help="LLM backend: ollama (default) or claude")
+        str | None,
+        typer.Option("--backend", "-b", help="LLM provider (same names as --provider); not set = auto-detect"),
     ] = None,
 ) -> None:
-    """Generate new lyrics via RAG (ChromaDB + Ollama or Claude).
+    """Generate new lyrics via RAG (ChromaDB + any LLM provider).
 
     Run ``download-lyrics`` first to populate the lyrics directory.
     Multiple lyric sets can coexist — index them all before inferring.
-    Use ``--backend claude`` with ``ANTHROPIC_API_KEY`` set to use Claude instead of Ollama.
+    Pick the LLM with ``--backend``/``--provider`` (e.g. ``claude``, ``gemini``, ``ollama``); when none is set the
+    first available provider is auto-detected (see ``apexmusic providers``).
     """
     if lyrics_dir in {"", None}:
         lyrics_dir = DEFAULT_SAMPLE_LYRICS_DIR
@@ -952,10 +987,10 @@ def infer_lyrics_cmd(
             topic=topic,
             lyrics_dir=lyrics_dir,
             db_path=db_path,
-            model=model,
+            model=model or _state.model or None,
             reindex=reindex,
             output_file=output,
-            backend=backend,
+            backend=backend or _state.provider or None,
         )
     )
 
@@ -968,20 +1003,22 @@ def new_lyrics_cmd(
     ] = DEFAULT_SAMPLE_LYRICS_DIR,
     db_path: Annotated[str, typer.Option("--db-path", help="ChromaDB storage directory")] = DEFAULT_VECTORDB_DIR,
     model: Annotated[
-        str | None, typer.Option("--model", help="Model override (Ollama model or Claude model ID)")
+        str | None, typer.Option("--model", help="Model override (model ID of the selected provider)")
     ] = None,
     reindex: Annotated[bool, typer.Option("--reindex", help="Force re-index all lyrics")] = False,
     output: Annotated[str, typer.Option("--output", "-o",
         help="Directory to save the generated lyrics package (<title>.json) in")] = "",
     backend: Annotated[
-        str | None, typer.Option("--backend", "-b", help="LLM backend: ollama or claude (default)")
-    ] = 'claude',
+        str | None,
+        typer.Option("--backend", "-b", help="LLM provider (same names as --provider); not set = auto-detect"),
+    ] = None,
 ) -> None:
-    """Generate new lyrics via RAG (ChromaDB + Ollama or Claude).
+    """Generate new lyrics via RAG (ChromaDB + any LLM provider).
 
     Run ``download-lyrics`` first to populate the lyrics directory.
     Multiple lyric sets can coexist — index them all before inferring.
-    Use ``--backend claude`` with ``ANTHROPIC_API_KEY`` set to use Claude instead of Ollama.
+    Pick the LLM with ``--backend``/``--provider`` (e.g. ``claude``, ``gemini``, ``ollama``); when none is set the
+    first available provider is auto-detected (see ``apexmusic providers``).
     """
     if lyrics_dir in {"", None}:
         lyrics_dir = DEFAULT_SAMPLE_LYRICS_DIR
@@ -995,10 +1032,10 @@ def new_lyrics_cmd(
             topic=topic,
             lyrics_dir=lyrics_dir,
             db_path=db_path,
-            model=model,
+            model=model or _state.model or None,
             reindex=reindex,
             output_path=output,
-            backend=backend,
+            backend=backend or _state.provider or None,
         )
     )
 

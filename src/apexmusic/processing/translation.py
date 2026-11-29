@@ -1,11 +1,9 @@
-"""Lyrics metadata and translation service using Ollama or Claude LLM backends."""
+"""Lyrics metadata and translation service on top of any ``llmrouter`` LLM provider."""
 
 import logging
-import os
 import re
 
-from apexmusic.constants import DEFAULT_CLAUDE_MODEL, DEFAULT_OLLAMA_MODEL
-from apexmusic.llm.chat import AbstractChat, ClaudeChat, OllamaChat
+from apexmusic.llm.chat import AbstractChat, create_llm
 
 logger = logging.getLogger(__name__)
 
@@ -104,14 +102,15 @@ def _parse_translation(raw: str, language: str) -> dict:
 class LyricsTranslationService:
     """Generate title, analysis, social post, and translations for song lyrics.
 
-    Uses Ollama or Claude as the LLM backend. Each processing step runs in
+    Uses any ``llmrouter`` provider as the LLM backend. Each processing step runs in
     an isolated chat session so failures are contained to individual fields.
 
     Args:
-        backend: LLM backend — ``"ollama"`` (default) or ``"claude"``.
-            Falls back to the ``LLM_BACKEND`` environment variable.
-        model: Model name override. Falls back to ``OLLAMA_MODEL`` / ``CLAUDE_MODEL``
-            environment variables per backend.
+        backend: LLM provider (``"claude"``, ``"gemini"``, ``"ollama"``, ``"llamacpp"``, ...).
+            Falls back to ``LLM_BACKEND`` / ``LLMROUTER_PROVIDER``, then to auto-detection of the
+            first available provider.
+        model: Model name override. Falls back to the provider's model environment variable
+            (``OLLAMA_MODEL``, ``CLAUDE_MODEL``, ...) and then to the application default.
         languages: Target translation languages. Defaults to ``["es", "pt-BR", "de"]``.
     """
 
@@ -121,7 +120,7 @@ class LyricsTranslationService:
         model: str | None = None,
         languages: list[str] | None = None,
     ) -> None:
-        self._backend = backend or os.environ.get("LLM_BACKEND", "ollama")
+        self._backend = backend
         self._model = model
         self.languages = languages if languages is not None else list(_DEFAULT_LANGUAGES)
 
@@ -159,13 +158,9 @@ class LyricsTranslationService:
         """Instantiate a fresh LLM client for the configured backend.
 
         Returns:
-            A new ``ClaudeChat`` or ``OllamaChat`` instance.
+            A new chat instance of the configured (or auto-detected) provider.
         """
-        if self._backend == "claude":
-            model = self._model or os.environ.get("CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL)
-            return ClaudeChat(model=model)
-        model = self._model or os.environ.get("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL)
-        return OllamaChat(model=model)
+        return create_llm(self._backend, self._model)
 
     def _generate_title(self, lyrics: str) -> str:
         """Ask the LLM for an impactful song title drawn from *lyrics*.

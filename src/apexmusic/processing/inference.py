@@ -1,4 +1,4 @@
-"""RAG-based lyric inference using ChromaDB + local Ollama.
+"""RAG-based lyric inference using ChromaDB + any ``llmrouter`` LLM provider.
 
 Index the downloaded markdown lyrics once, then call ``generate()`` to
 produce new lyrics about any theme in the same style.
@@ -8,12 +8,7 @@ import logging
 import os
 from pathlib import Path
 
-from apexmusic.constants import (
-    DEFAULT_CLAUDE_MODEL,
-    DEFAULT_OLLAMA_EMBEDDING,
-    DEFAULT_OLLAMA_MODEL,
-    DEFAULT_OLLAMA_SERVER,
-)
+from apexmusic.constants import DEFAULT_OLLAMA_EMBEDDING, DEFAULT_OLLAMA_SERVER
 
 logger = logging.getLogger(__name__)
 
@@ -96,16 +91,17 @@ class LyricInferenceEngine:
 
         Args:
             topic: Theme or description for the new song.
-            model: Model name override. For Ollama, falls back to ``OLLAMA_MODEL``
-                env; for Claude, falls back to ``CLAUDE_MODEL`` env.
+            model: Model name override for the selected provider. Falls back to the
+                provider's env var (``OLLAMA_MODEL``, ``CLAUDE_MODEL``, ``GEMINI_MODEL``, ...), then
+                to the application default.
             n_results: Number of context chunks to retrieve.
-            backend: LLM backend to use — ``"ollama"`` (default) or ``"claude"``.
-                Falls back to ``LLM_BACKEND`` env var, then ``"ollama"``.
+            backend: LLM provider (``"claude"``, ``"gemini"``, ``"ollama"``, ``"llamacpp"``, ...; see
+                ``llmrouter``). Falls back to ``LLM_BACKEND`` / ``LLMROUTER_PROVIDER``, then to
+                auto-detection of the first available provider.
 
         Returns:
             Generated lyrics as a plain string.
         """
-        selected_backend = backend or os.environ.get("LLM_BACKEND", "ollama")
         count = self._collection.count()
         if count == 0:
             raise RuntimeError("ChromaDB collection is empty — run index_lyrics() first.")
@@ -151,16 +147,9 @@ class LyricInferenceEngine:
             f"output lyrics and specified markups ONLY."
         )
 
-        if selected_backend == "claude":
-            from apexmusic.llm.chat import ClaudeChat
+        from apexmusic.llm.chat import create_llm
 
-            claude_model = model or os.environ.get("CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL)
-            chat = ClaudeChat(model=claude_model)
-        else:
-            from apexmusic.llm.chat import OllamaChat
-
-            llm_model = model or os.environ.get("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL)
-            chat = OllamaChat(model=llm_model)
+        chat = create_llm(backend, model)
 
         tokens: list[str] = []
         for token in chat.chat_stream(prompt):

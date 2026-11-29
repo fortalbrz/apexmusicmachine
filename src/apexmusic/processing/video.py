@@ -38,11 +38,14 @@ class MusicVideoGenerator:
             **kwargs: Additional keyword arguments including artist_name, model, base_url.
         """
         if not llm_service:
-            from apexmusic.llm.chat import OllamaChat
+            from apexmusic.llm.chat import create_llm
 
             model = kwargs.get("model", "")
             base_url = kwargs.get("base_url", "")
-            llm_service = OllamaChat(model=model, base_url=base_url)
+            if base_url:  # a custom server URL is only meaningful for Ollama
+                llm_service = create_llm("ollama", model, base_url=base_url)
+            else:
+                llm_service = create_llm(kwargs.get("provider"), model)
 
         self.artist_name: str = kwargs.get("artist_name", "Apex Music Machine")
         self.llm_service: AbstractChat = llm_service
