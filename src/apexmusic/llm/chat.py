@@ -32,11 +32,11 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from llmrouter import BaseChat as AbstractChat, LLMError, OllamaChat, Provider, create_chat
+from llmrouter import BaseChat as AbstractChat, LLMError, Provider, create_chat
 
 from apexmusic.constants import DEFAULT_CLAUDE_MODEL, DEFAULT_OLLAMA_MODEL
 
-__all__ = ["APEX_DEFAULT_MODELS", "AbstractChat", "LLMError", "OllamaChat", "create_llm"]
+__all__ = ["APEX_DEFAULT_MODELS", "AbstractChat", "LLMError", "create_llm"]
 
 #: Per-provider model defaults of this application. They rank **below** the ``CLAUDE_MODEL`` /
 #: ``OLLAMA_MODEL`` environment variables and below an explicit ``--model``.

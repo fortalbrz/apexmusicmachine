@@ -937,15 +937,15 @@ batches\build.bat               # Windows: builds, reinstalls and regenerates do
 
 ## Author
 
-- **Jorge Albuquerque**
-- Email: sonoriabr@gmail.com
+- **[Jorge Albuquerque](mailto:quantamentalguy@gmail.com)**, Ph.D.
 - GitHub: [fortalbrz/apexmusicmachine](https://github.com/fortalbrz/apexmusicmachine)
-- Companion project: [fortalbrz/llmrouter](https://github.com/fortalbrz/llmrouter) – the LLM layer, reusable in other projects
+- Companion project: [fortalbrz/llmrouter](https://github.com/fortalbrz/llmrouter) (the LLM layer, reusable in other projects)
 
 ## License
 
-MIT – see [`LICENSE`](LICENSE). Copyright (c) 2026 Jorge Albuquerque. The companion project
-[llmrouter](https://github.com/fortalbrz/llmrouter) is MIT-licensed too.
+ [`MIT`](LICENSE). 
+ 
+ The companion project [llmrouter](https://github.com/fortalbrz/llmrouter) is MIT-licensed too.
 
 ## Support
 

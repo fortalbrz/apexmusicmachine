@@ -41,6 +41,8 @@ class _State:
     verbose: bool = False
     provider: str = ""  # "" = not set → auto-detect the first available LLM provider
     model: str = ""  # "" = provider default
+    embedding_provider: str = ""  # "" = not set → auto-detect the first embedding-capable provider
+    embedding_model: str = ""  # "" = embedding provider default
 
 
 _state = _State()
@@ -101,6 +103,19 @@ def _configure(
         ),
     ] = "",
     model: Annotated[str, typer.Option("--model", help="Model for the provider (default: provider default)")] = "",
+    embedding_provider: Annotated[
+        str,
+        typer.Option(
+            "--embedding-provider",
+            help=(
+                "Provider for text embeddings (lyric RAG): gemini | ollama | llamacpp. "
+                "Not set = auto-detect the first available, in that order."
+            ),
+        ),
+    ] = "",
+    embedding_model: Annotated[
+        str, typer.Option("--embedding-model", help="Embedding model (default: provider default)")
+    ] = "",
     version: Annotated[bool, typer.Option("--version", help="Show version")] = False
 ) -> None:
     """Apex Music Machine — AI Music with Soul."""
@@ -112,6 +127,8 @@ def _configure(
     _state.verbose = verbose
     _state.provider = provider
     _state.model = model
+    _state.embedding_provider = embedding_provider
+    _state.embedding_model = embedding_model
     logging.basicConfig(
         level=logging.INFO if verbose else logging.WARNING,
         format="%(levelname)s: %(message)s",
@@ -288,26 +305,42 @@ def _handle_chat(
     return _chat_loop(chat, system_prompt)
 
 
-def _handle_providers(as_json: bool = False) -> int:
-    """Show which LLM providers are usable right now, in auto-detection priority order.
+def _print_provider_table(title: str, statuses) -> None:
+    """Print one availability table.
+
+    Args:
+        title: Heading line.
+        statuses: ``ProviderStatus`` rows in priority order.
+    """
+    typer.echo(title)
+    for index, status in enumerate(statuses, start=1):
+        mark = "OK " if status.available else "-- "
+        typer.echo(f"  {index}. [{mark}] {status.provider.value:<20} {status.detail}")
+
+
+def _handle_providers(as_json: bool = False, embeddings: bool = False) -> int:
+    """Show which LLM (and embedding) providers are usable right now, in auto-detection priority order.
 
     Args:
         as_json: Emit machine-readable JSON instead of a table.
+        embeddings: Show only the embedding providers (the default shows chat and embeddings).
 
     Returns:
-        Exit code (0 when at least one provider is available, 1 otherwise).
+        Exit code (0 when at least one provider of the shown kind is available, 1 otherwise).
     """
-    from llmrouter import probe_providers
+    from llmrouter import probe_embedders, probe_providers
 
-    statuses = probe_providers()
+    chat = [] if embeddings else probe_providers()
+    embed = probe_embedders()
     if as_json:
-        typer.echo(json.dumps([s.to_dict() for s in statuses], indent=2))
+        typer.echo(json.dumps([s.to_dict() for s in (embed if embeddings else chat)], indent=2))
     else:
-        typer.echo("LLM providers (auto-detection picks the first available, top to bottom):")
-        for index, status in enumerate(statuses, start=1):
-            mark = "OK " if status.available else "-- "
-            typer.echo(f"  {index}. [{mark}] {status.provider.value:<20} {status.detail}")
-    return 0 if any(s.available for s in statuses) else 1
+        if not embeddings:
+            _print_provider_table("LLM providers (auto-detection picks the first available, top to bottom):", chat)
+        _print_provider_table(
+            "Embedding providers (lyric RAG; auto-detection picks the first available, top to bottom):", embed
+        )
+    return 0 if any(s.available for s in (embed if embeddings else chat)) else 1
 
 
 def _handle_video(
@@ -452,6 +485,15 @@ def _handle_test(verbose: bool = False) -> int:
             )
         if not any(status.available for status in statuses):
             logger.error("No LLM provider available — run: apexmusic providers")
+        from llmrouter import probe_embedders
+
+        embedders = probe_embedders()
+        for status in embedders:
+            logger.info(
+                "Embedding provider %-17s %s: %s", status.provider.value, "OK" if status.available else "--", status.detail
+            )
+        if not any(status.available for status in embedders):
+            logger.error("No embedding provider available (needed for lyric RAG) — run: apexmusic providers --embeddings")
     except Exception:
         logger.exception("LLM provider check failed")
 
@@ -488,6 +530,8 @@ def _handle_infer_lyrics(
     reindex: bool,
     output_file: str,
     backend: str | None = None,
+    embedding_provider: str | None = None,
+    embedding_model: str | None = None,
 ) -> int:
     """Generate new lyrics via ChromaDB + LLM RAG.
 
@@ -499,13 +543,20 @@ def _handle_infer_lyrics(
         reindex: Force re-embedding of all lyrics.
         output_file: Write generated lyrics here (stdout if empty).
         backend: LLM provider name (``"claude"``, ``"gemini"``, ``"ollama"``, ...); blank auto-detects.
+        embedding_provider: Embedding provider (``gemini``, ``ollama``, ``llamacpp``); blank auto-detects.
+        embedding_model: Embedding model of that provider; blank uses the default.
 
     Returns:
         Exit code.
     """
     from apexmusic.processing.inference import LyricInferenceEngine
 
-    engine = LyricInferenceEngine(lyrics_dir=lyrics_dir, db_path=db_path)
+    engine = LyricInferenceEngine(
+        lyrics_dir=lyrics_dir,
+        db_path=db_path,
+        embedding_provider=embedding_provider,
+        embedding_model=embedding_model,
+    )
 
     typer.echo("Indexing lyrics…")
     indexed = engine.index_lyrics(force=reindex)
@@ -539,6 +590,8 @@ def _handle_new_lyrics_data(
     reindex: bool,
     output_path: str,
     backend: str | None = None,
+    embedding_provider: str | None = None,
+    embedding_model: str | None = None,
 ) -> int:
     """Generate new lyrics via ChromaDB + LLM RAG (with translations).
 
@@ -550,6 +603,8 @@ def _handle_new_lyrics_data(
         reindex: Force re-embedding of all lyrics.
         output_path: Directory to write the ``<title>.json`` package into (stdout if empty).
         backend: LLM provider name (``"claude"``, ``"gemini"``, ``"ollama"``, ...); blank auto-detects.
+        embedding_provider: Embedding provider (``gemini``, ``ollama``, ``llamacpp``); blank auto-detects.
+        embedding_model: Embedding model of that provider; blank uses the default.
 
     Returns:
         Exit code.
@@ -557,7 +612,12 @@ def _handle_new_lyrics_data(
     from apexmusic.processing.inference import LyricInferenceEngine
     from apexmusic.processing.translation import LyricsTranslationService
 
-    engine = LyricInferenceEngine(lyrics_dir=lyrics_dir, db_path=db_path)
+    engine = LyricInferenceEngine(
+        lyrics_dir=lyrics_dir,
+        db_path=db_path,
+        embedding_provider=embedding_provider,
+        embedding_model=embedding_model,
+    )
 
     typer.echo("Indexing lyrics…")
     indexed = engine.index_lyrics(force=reindex)
@@ -799,9 +859,12 @@ def _handle_pipeline(
                 topic=topic,
                 lyrics_dir=lyrics_dir,
                 db_path=str(db_path),
-                model=None,
+                model=_state.model or None,
                 reindex=False,
                 output_file=str(lyrics_file),
+                backend=_state.provider or None,
+                embedding_provider=_state.embedding_provider or None,
+                embedding_model=_state.embedding_model or None,
             ),
             "infer-lyrics",
         )
@@ -883,9 +946,12 @@ def version_cmd() -> None:
 @app.command()
 def providers(
     as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output")] = False,
+    embeddings: Annotated[
+        bool, typer.Option("--embeddings", help="Show only the embedding providers (lyric RAG)")
+    ] = False,
 ) -> None:
-    """Show which LLM providers are available (see --provider for choosing one)."""
-    raise typer.Exit(code=_handle_providers(as_json=as_json))
+    """Show which LLM and embedding providers are available (see --provider / --embedding-provider)."""
+    raise typer.Exit(code=_handle_providers(as_json=as_json, embeddings=embeddings))
 
 
 @app.command()
@@ -991,6 +1057,8 @@ def infer_lyrics_cmd(
             reindex=reindex,
             output_file=output,
             backend=backend or _state.provider or None,
+            embedding_provider=_state.embedding_provider or None,
+            embedding_model=_state.embedding_model or None,
         )
     )
 
@@ -1036,6 +1104,8 @@ def new_lyrics_cmd(
             reindex=reindex,
             output_path=output,
             backend=backend or _state.provider or None,
+            embedding_provider=_state.embedding_provider or None,
+            embedding_model=_state.embedding_model or None,
         )
     )
 

@@ -253,7 +253,6 @@ dependencies = [
     { name = "google-auth-httplib2" },
     { name = "google-auth-oauthlib" },
     { name = "llmrouter", extra = ["all"] },
-    { name = "ollama" },
     { name = "requests" },
     { name = "torch" },
     { name = "transformers" },
@@ -278,7 +277,6 @@ requires-dist = [
     { name = "google-auth-httplib2", specifier = ">=0.2.0" },
     { name = "google-auth-oauthlib", specifier = ">=1.2.0" },
     { name = "llmrouter", extras = ["all"], git = "https://github.com/fortalbrz/llmrouter.git" },
-    { name = "ollama", specifier = ">=0.6.0" },
     { name = "pyrefly", marker = "extra == 'dev'", specifier = ">=0.1.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=5.0" },
@@ -1925,8 +1923,8 @@ wheels = [
 
 [[package]]
 name = "llmrouter"
-version = "0.3.0"
-source = { git = "https://github.com/fortalbrz/llmrouter.git#7f97dd2e1ccf10682b5bad71eaaacf14552a6e95" }
+version = "0.4.1"
+source = { git = "https://github.com/fortalbrz/llmrouter.git#7c78be139f47aab2818f91283010e0a398364ab4" }
 dependencies = [
     { name = "httpx" },
 ]

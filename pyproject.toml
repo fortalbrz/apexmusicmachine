@@ -25,9 +25,8 @@ classifiers = [
 dependencies = [
     # CLI
     "typer>=0.12.0",
-    # AI / LLM: provider-agnostic chat (Claude Agent SDK / API, Gemini API / CLI, Ollama, llama.cpp)
+    # ALL model access (chat and embeddings): Claude Agent SDK / API, Gemini API, Antigravity, Codex, Ollama, llama.cpp
     "llmrouter[all] @ git+https://github.com/fortalbrz/llmrouter.git",
-    "ollama>=0.6.0",
     # Image / video generation
     "diffusers>=0.36.0",
     "transformers>=5.2.0",

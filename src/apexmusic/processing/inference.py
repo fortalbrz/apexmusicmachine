@@ -1,20 +1,16 @@
-"""RAG-based lyric inference using ChromaDB + any ``llmrouter`` LLM provider.
+"""RAG-based lyric inference using ChromaDB + ``llmrouter`` for both the embeddings and the LLM.
 
 Index the downloaded markdown lyrics once, then call ``generate()`` to
-produce new lyrics about any theme in the same style.
+produce new lyrics about any theme in the same style. Every model call goes through
+``llmrouter``: embeddings via :func:`apexmusic.llm.embeddings.create_app_embedder`, text generation via
+:func:`apexmusic.llm.chat.create_llm`.
 """
 
 import logging
-import os
 from pathlib import Path
-
-from apexmusic.constants import DEFAULT_OLLAMA_EMBEDDING, DEFAULT_OLLAMA_SERVER
 
 logger = logging.getLogger(__name__)
 
-_EMBED_MODEL = os.environ.get("OLLAMA_EMBED_MODEL", DEFAULT_OLLAMA_EMBEDDING)
-_OLLAMA_SERVER = os.environ.get("OLLAMA_SERVER", DEFAULT_OLLAMA_SERVER)
-_COLLECTION = "lyrics"
 _MAX_CHUNK = 800
 _OVERLAP_LINES = 3
 
@@ -23,17 +19,36 @@ class LyricInferenceEngine:
     """Generate new lyrics via retrieval-augmented generation.
 
     Indexes ``.md`` lyric files into a persistent ChromaDB collection,
-    retrieves the most relevant chunks for a given topic, and asks a
-    local Ollama model to write new lyrics in the same style.
+    retrieves the most relevant chunks for a given topic, and asks an LLM
+    (any ``llmrouter`` provider) to write new lyrics in the same style.
+
+    The vectors are computed by an ``llmrouter`` embedder (``gemini``, ``ollama`` or ``llamacpp``) and handed to
+    ChromaDB explicitly. Each embedding space (provider + model) gets its **own collection**, so switching the
+    embedding provider/model never mixes incompatible vectors: the new space is simply indexed on first use.
 
     Args:
         lyrics_dir: Folder containing ``.md`` lyric files.
         db_path: Filesystem path for the ChromaDB storage.
+        embedding_provider: Embedding provider (``"ollama"``, ``"gemini"``, ``"llamacpp"``); blank = auto-detect
+            (see :func:`apexmusic.llm.embeddings.create_app_embedder`).
+        embedding_model: Embedding model of that provider; blank = default.
+        embedder: A ready embedder (overrides the two arguments above; used by tests).
     """
 
-    def __init__(self, lyrics_dir: str = "lyrics", db_path: str = ".chromadb") -> None:
+    def __init__(
+        self,
+        lyrics_dir: str = "lyrics",
+        db_path: str = ".chromadb",
+        *,
+        embedding_provider: str | None = None,
+        embedding_model: str | None = None,
+        embedder=None,
+    ) -> None:
+        from apexmusic.llm.embeddings import create_app_embedder
+
         self.lyrics_dir = Path(lyrics_dir)
         self._db_path = db_path
+        self.embedder = embedder or create_app_embedder(embedding_provider, embedding_model)
         self._collection = self._make_collection()
 
     # ------------------------------------------------------------------
@@ -70,7 +85,12 @@ class LyricInferenceEngine:
                 if stale:
                     self._collection.delete(ids=stale)
 
-            self._collection.add(documents=chunks, ids=ids, metadatas=meta)  # type: ignore[arg-type]
+            self._collection.add(
+                documents=chunks,
+                embeddings=self.embedder.embed(chunks),  # type: ignore[arg-type]
+                ids=ids,
+                metadatas=meta,  # type: ignore[arg-type]
+            )
             indexed += 1
 
         if indexed:
@@ -107,7 +127,7 @@ class LyricInferenceEngine:
             raise RuntimeError("ChromaDB collection is empty — run index_lyrics() first.")
 
         results = self._collection.query(
-            query_texts=[topic],
+            query_embeddings=[self.embedder.embed_one(topic)],  # type: ignore[arg-type]
             n_results=min(n_results, count),
         )
         docs = results["documents"]
@@ -165,18 +185,21 @@ class LyricInferenceEngine:
     # ------------------------------------------------------------------
 
     def _make_collection(self):  # type: ignore[return]
-        """Create or open the ChromaDB collection with Ollama embeddings."""
+        """Create or open the ChromaDB collection of this embedder's vector space.
+
+        ChromaDB gets no embedding function: vectors are always supplied explicitly (computed by ``llmrouter``),
+        so a collection can never be queried with vectors from another model.
+        """
         import chromadb
-        from chromadb.utils.embedding_functions import OllamaEmbeddingFunction
+
+        from apexmusic.llm.embeddings import collection_name
 
         client = chromadb.PersistentClient(path=self._db_path)
-        embed_fn = OllamaEmbeddingFunction(
-            url=f"{_OLLAMA_SERVER}/api/embeddings",
-            model_name=_EMBED_MODEL,
-        )
+        name = collection_name(self.embedder.signature)
+        logger.info("Using ChromaDB collection '%s' for embeddings %s", name, self.embedder.signature)
         return client.get_or_create_collection(
-            name=_COLLECTION,
-            embedding_function=embed_fn,  # type: ignore[arg-type]
+            name=name,
+            embedding_function=None,
             metadata={"hnsw:space": "cosine"},
         )
 

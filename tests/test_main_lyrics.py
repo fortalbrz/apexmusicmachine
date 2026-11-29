@@ -58,7 +58,9 @@ class TestHandleNewLyricsData(unittest.TestCase):
         self.service_cls.assert_called_once_with(backend="claude", model="some-model")
         self.service_cls.return_value.process.assert_called_once_with(lyrics=PACKAGE["lyrics"])
         # The RAG engine is only built once (for indexing + generation), not for translation.
-        self.engine_cls.assert_called_once_with(lyrics_dir="lyrics", db_path=".chromadb")
+        self.engine_cls.assert_called_once_with(
+            lyrics_dir="lyrics", db_path=".chromadb", embedding_provider=None, embedding_model=None
+        )
 
     def test_package_is_written_as_json(self):
         with tempfile.TemporaryDirectory() as tmp:

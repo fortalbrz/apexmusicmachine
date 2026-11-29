@@ -1,7 +1,6 @@
 """Default configuration constants for Apex Music Machine."""
 
 DEFAULT_OLLAMA_MODEL = "qwen3.5:9b-q4_K_M"
-DEFAULT_OLLAMA_SERVER = "http://localhost:11434"
 DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-6"
 
 DEFAULT_OLLAMA_EMBEDDING = "qwen3-embedding:4b"
