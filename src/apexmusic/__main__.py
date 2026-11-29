@@ -281,7 +281,8 @@ def _handle_chat(
     try:
         chat: AbstractChat = _get_llm(provider, model)
     except LLMError as exc:
-        logger.error("%s - run 'apexmusic providers' to see what is available.", exc)
+        # a plain error line (no traceback) is the right CLI output for a configuration problem
+        logger.error("%s - run 'apexmusic providers' to see what is available.", exc)  # noqa: TRY400
         return 1
 
     name = chat.provider.value
@@ -489,11 +490,10 @@ def _handle_test(verbose: bool = False) -> int:
 
         embedders = probe_embedders()
         for status in embedders:
-            logger.info(
-                "Embedding provider %-17s %s: %s", status.provider.value, "OK" if status.available else "--", status.detail
-            )
+            mark = "OK" if status.available else "--"
+            logger.info("Embedding provider %-17s %s: %s", status.provider.value, mark, status.detail)
         if not any(status.available for status in embedders):
-            logger.error("No embedding provider available (needed for lyric RAG) — run: apexmusic providers --embeddings")
+            logger.error("No embedding provider available (lyric RAG) — run: apexmusic providers --embeddings")
     except Exception:
         logger.exception("LLM provider check failed")
 

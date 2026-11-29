@@ -96,14 +96,15 @@
 <p><strong>An AI music studio in a command line:</strong> study a band’s
 lyrics, write new songs in that style, turn them into music, plan and
 render a music video, and publish it – with <em>any</em> LLM you happen
-to have (Claude, Gemini, ChatGPT/Codex, Ollama, llama.cpp…) through <a
-href="https://github.com/fortalbrz/llmrouter"><strong>llmrouter</strong></a>.</p>
+to have (Claude, Gemini, Codex, Ollama, llama.cpp…) through <a
+href="https://github.com/fortalbrz/llmrouter"><strong>llmrouter</strong></a>
+(no paid API key required, just regular OAUTH sign-in).</p>
 <h2 id="overview">Overview</h2>
 <p>Apex Music Machine is a Python package and CLI
 (<code>apexmusic</code>) that automates the creative chain of an
 independent music brand. Every step is a stand-alone command, and one
 command (<code>pipeline</code>) runs them all:</p>
-<pre class="text"><code> Genius / AZLyrics ─► download-lyrics ─► lyrics/*.md ─► ChromaDB  (Ollama embeddings)
+<pre class="text"><code> Genius / AZLyrics ─► download-lyrics ─► lyrics/*.md ─► ChromaDB  (embeddings via llmrouter: gemini | ollama | llamacpp)
                                                            │
    topic ─► infer-lyrics / lyrics ◄── retrieves similar passages, writes NEW lyrics with any LLM provider (llmrouter)
                  │                    (+ title, critic analysis, social post, translations)
@@ -148,7 +149,8 @@ command (<code>pipeline</code>) runs them all:</p>
 <td><code>infer-lyrics</code>, <code>lyrics</code></td>
 <td>New lyrics in the band’s style; <code>lyrics</code> also returns
 title, analysis, social post and translations as JSON</td>
-<td>Ollama (embeddings) + any LLM provider</td>
+<td>an embedding provider (Gemini, Ollama or llama.cpp) + any LLM
+provider</td>
 </tr>
 <tr>
 <td>Music</td>
@@ -200,10 +202,14 @@ href="https://docs.astral.sh/uv/"><code>uv</code></a> (recommended) or
 href="#llm-providers-llmrouter">LLM providers</a>): a Claude
 login/token/API key, a Gemini key, an Antigravity (<code>agy</code>) or
 ChatGPT/Codex sign-in, a local Ollama, or a llama.cpp server</li>
-<li><strong>Ollama</strong> with an embedding model
-(<code>ollama pull qwen3-embedding:4b</code>) if you use the lyric RAG
-commands – embeddings are always computed by Ollama, even when a cloud
-provider writes the text</li>
+<li><strong>An embedding provider</strong> if you use the lyric RAG
+commands: <strong>Gemini</strong> (<code>GEMINI_API_KEY</code>),
+<strong>Ollama</strong> (with an embedding model,
+e.g. <code>ollama pull qwen3-embedding:4b</code>) or a
+<strong>llama.cpp</strong> server started with
+<code>--embeddings</code>. Embeddings go through llmrouter just like
+chat, so they are auto-detected too (Claude, Codex and Antigravity have
+no embeddings API)</li>
 <li>An <strong>NVIDIA GPU + CUDA</strong> for image generation and the
 <code>cartoon</code> command; <strong>FFmpeg/FFprobe</strong> (with
 NVENC for <code>cartoon</code>)</li>
@@ -225,7 +231,7 @@ class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="
 <code>apexmusic providers</code>. Examples:</li>
 </ol>
 <div class="sourceCode" id="cb3"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># local: Ollama (also needed for the lyric embeddings)</span></span>
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># local: Ollama (chat model + embedding model for the lyric RAG)</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ollama</span> pull qwen3:8b <span class="kw">&amp;&amp;</span> <span class="ex">ollama</span> pull qwen3-embedding:4b <span class="kw">&amp;&amp;</span> <span class="ex">ollama</span> serve</span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="co"># cloud: Claude API key / Gemini API key / Claude subscription token (claude setup-token) ...</span></span>
 <span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">ANTHROPIC_API_KEY</span><span class="op">=</span>sk-ant-...      <span class="co"># or GEMINI_API_KEY, CLAUDE_CODE_OAUTH_TOKEN</span></span></code></pre></div>
@@ -260,21 +266,23 @@ class="sourceCode bash"><code class="sourceCode bash"><span id="cb6-1"><a href="
 <span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>                         <span class="ex">gemini</span> <span class="kw">|</span> <span class="ex">antigravity</span> <span class="kw">|</span> <span class="ex">codex</span> <span class="kw">|</span> <span class="ex">ollama</span> <span class="kw">|</span> <span class="ex">llamacpp</span></span>
 <span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>                         <span class="kw">(</span><span class="ex">default:</span> not set = auto-detect the first available, in that order<span class="kw">)</span></span>
 <span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>  <span class="ex">--model</span> MODEL          Model for the selected provider <span class="er">(</span><span class="ex">default:</span> the provider<span class="st">&#39;s default)</span></span>
-<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a><span class="st">Commands:</span></span>
-<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a><span class="st">  providers              Show which LLM providers are available (--json for machine-readable output)</span></span>
-<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a><span class="st">  chat                   Interactive chat with the AI assistant</span></span>
-<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a><span class="st">  test                   System health checks (GPU, LLM providers)</span></span>
-<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a><span class="st">  download-lyrics        Download all lyrics of a band as markdown files</span></span>
-<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a><span class="st">  infer-lyrics           Write new lyrics with RAG (plain text output)</span></span>
-<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a><span class="st">  lyrics                 Write new lyrics with RAG + title, analysis, social post and translations (JSON)</span></span>
-<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a><span class="st">  suno-gateway           start | stop | status the Suno Docker gateway</span></span>
-<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a><span class="st">  generate-music         Generate a music track through the gateway</span></span>
-<span id="cb6-20"><a href="#cb6-20" aria-hidden="true" tabindex="-1"></a><span class="st">  video                  Create a music video plan from a song-info JSON file</span></span>
-<span id="cb6-21"><a href="#cb6-21" aria-hidden="true" tabindex="-1"></a><span class="st">  cartoon                Convert a video to a cartoon</span></span>
-<span id="cb6-22"><a href="#cb6-22" aria-hidden="true" tabindex="-1"></a><span class="st">  upload-youtube         Upload a video to YouTube</span></span>
-<span id="cb6-23"><a href="#cb6-23" aria-hidden="true" tabindex="-1"></a><span class="st">  bots                   Browser automation over a URL list</span></span>
-<span id="cb6-24"><a href="#cb6-24" aria-hidden="true" tabindex="-1"></a><span class="st">  pipeline               Run lyrics -&gt; music -&gt; video -&gt; YouTube end to end</span></span></code></pre></div>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a><span class="st">  --embedding-provider NAME   Embeddings (lyric RAG): gemini | ollama | llamacpp</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a><span class="st">                         (default: not set = auto-detect the first available, in that order)</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a><span class="st">  --embedding-model MODEL     Embedding model (default: the provider&#39;</span>s default<span class="kw">;</span> <span class="ex">Ollama:</span> qwen3-embedding:4b<span class="kw">)</span></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a><span class="ex">Commands:</span></span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a>  <span class="ex">providers</span>              Show which LLM and embedding providers are available <span class="er">(</span><span class="ex">--embeddings,</span> <span class="at">--json</span><span class="kw">)</span></span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a>  <span class="ex">chat</span>                   Interactive chat with the AI assistant</span>
+<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a>  <span class="bu">test</span>                   System health checks <span class="er">(</span><span class="ex">GPU,</span> LLM providers<span class="kw">)</span></span>
+<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a>  <span class="ex">download-lyrics</span>        Download all lyrics of a band as markdown files</span>
+<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a>  <span class="ex">lyrics</span>                 Write new lyrics with RAG + title, analysis, social post and translations <span class="er">(</span><span class="ex">JSON</span><span class="kw">)</span></span>
+<span id="cb6-20"><a href="#cb6-20" aria-hidden="true" tabindex="-1"></a>  <span class="ex">suno-gateway</span>           start <span class="kw">|</span> <span class="ex">stop</span> <span class="kw">|</span> <span class="ex">status</span> the Suno Docker gateway</span>
+<span id="cb6-21"><a href="#cb6-21" aria-hidden="true" tabindex="-1"></a>  <span class="ex">generate-music</span>         Generate a music track through the gateway</span>
+<span id="cb6-22"><a href="#cb6-22" aria-hidden="true" tabindex="-1"></a>  <span class="ex">video</span>                  Create a music video plan from a song-info JSON file</span>
+<span id="cb6-23"><a href="#cb6-23" aria-hidden="true" tabindex="-1"></a>  <span class="ex">cartoon</span>                Convert a video to a cartoon <span class="er">(</span><span class="ex">avoid</span> video restrictions<span class="kw">)</span></span>
+<span id="cb6-24"><a href="#cb6-24" aria-hidden="true" tabindex="-1"></a>  <span class="ex">upload-youtube</span>         Upload a video to YouTube</span>
+<span id="cb6-25"><a href="#cb6-25" aria-hidden="true" tabindex="-1"></a>  <span class="ex">bots</span>                   Browser automation over a URL list <span class="er">(</span><span class="ex">check</span> and testing<span class="kw">)</span></span>
+<span id="cb6-26"><a href="#cb6-26" aria-hidden="true" tabindex="-1"></a>  <span class="ex">pipeline</span>               Run lyrics <span class="at">-</span><span class="op">&gt;</span> music <span class="at">-</span><span class="op">&gt;</span> video <span class="at">-</span><span class="op">&gt;</span> YouTube end to end</span></code></pre></div>
 <h2 id="features-in-detail">Features in detail</h2>
 <h3 id="llm-layer-any-provider-auto-detected">LLM layer – any provider,
 auto-detected</h3>
@@ -305,12 +313,19 @@ class="sourceCode bash"><code class="sourceCode bash"><span id="cb8-1"><a href="
 <p>The lyric files are split into overlapping chunks (about 800
 characters, 3 lines of overlap) and indexed once in a persistent
 <strong>ChromaDB</strong> collection (<code>--db-path</code>,
-<code>--reindex</code> rebuilds it) using Ollama embeddings
-(<code>qwen3-embedding:4b</code>, override with
-<code>OLLAMA_EMBED_MODEL</code>). For a topic, the most relevant
-passages are retrieved and the chosen LLM writes <strong>new, original
-lyrics in the same style</strong> (section tags such as
-<code>[Verse]</code>, <code>[Chorus]</code>).</p>
+<code>--reindex</code> rebuilds it). The vectors are computed through
+<strong>llmrouter</strong> by the embedding provider you choose
+(<code>--embedding-provider gemini|ollama|llamacpp</code>, or
+auto-detected; default Ollama model <code>qwen3-embedding:4b</code>,
+override with <code>--embedding-model</code> or
+<code>OLLAMA_EMBED_MODEL</code> / <code>GEMINI_EMBED_MODEL</code>).
+Every embedding space (provider + model) gets <strong>its own
+collection</strong>, so changing the embedder never mixes incompatible
+vectors – the new space is simply indexed on first use, and an index
+built before with Ollama <code>qwen3-embedding:4b</code> is reused as
+is. For a topic, the most relevant passages are retrieved and the chosen
+LLM writes <strong>new, original lyrics in the same style</strong>
+(section tags such as <code>[Verse]</code>, <code>[Chorus]</code>).</p>
 <ul>
 <li><code>infer-lyrics</code> returns the lyrics as text.</li>
 <li><code>lyrics</code> additionally produces, each in its <strong>own
@@ -436,8 +451,8 @@ class="sourceCode bash"><code class="sourceCode bash"><span id="cb14-1"><a href=
 <code>DEFAULT_OLLAMA_MODEL = 'qwen3.5:9b-q4_K_M'</code>: Default Ollama
 model name (application default; env <code>OLLAMA_MODEL</code> and
 <code>--model</code> override it) -
-<code>DEFAULT_OLLAMA_SERVER = 'http://localhost:11434'</code>: Default
-Ollama API endpoint -
+<code>DEFAULT_OLLAMA_EMBEDDING = 'qwen3-embedding:4b'</code>:
+Application default of the <code>ollama</code> embedding provider -
 <code>DEFAULT_CLAUDE_MODEL = 'claude-sonnet-4-6'</code>: Default model
 of the <code>claude</code> (Anthropic API) provider</p>
 <hr />
@@ -500,6 +515,40 @@ class="sourceCode python"><code class="sourceCode python"><span id="cb15-1"><a h
 back; every failure is an <code>LLMError</code>). See the <a
 href="https://github.com/fortalbrz/llmrouter#readme">llmrouter
 README</a> for the complete API.</p>
+<h3 id="apexmusic.llm.embeddings">apexmusic.llm.embeddings</h3>
+<p>The same thin layer for <strong>text embeddings</strong> (lyric RAG);
+see <a href="#embeddings-through-llmrouter-too">Embeddings</a>.</p>
+<p><strong>File</strong>:
+<code>src/apexmusic/llm/embeddings.py</code></p>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr>
+<th>Symbol</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>create_app_embedder(provider=None, model=None, **kwargs)</code></td>
+<td>Create the embedder (any <code>llmrouter</code> embedding provider).
+<strong>The only way embeddings are created.</strong></td>
+</tr>
+<tr>
+<td><code>APEX_DEFAULT_EMBEDDING_MODELS</code></td>
+<td>Application embedding defaults per provider (<code>ollama</code> →
+<code>DEFAULT_OLLAMA_EMBEDDING</code>)</td>
+</tr>
+<tr>
+<td><code>collection_name(signature)</code></td>
+<td>ChromaDB collection of one embedding space (<code>lyrics</code> for
+the legacy Ollama space)</td>
+</tr>
+</tbody>
+</table>
 <h2 id="llm-providers-llmrouter">LLM providers (llmrouter)</h2>
 <p>All provider logic lives in a separate, reusable project: <strong><a
 href="https://github.com/fortalbrz/llmrouter">llmrouter</a></strong> –
@@ -515,6 +564,79 @@ plan, a ChatGPT plan or a local model all work with the same commands;
 batch jobs can share a chat across threads or use one per worker; async
 code never blocks its event loop; and transient failures (connection
 refused, HTTP 429/5xx) are retried before any output is produced.</p>
+<h3 id="embeddings-through-llmrouter-too">Embeddings through llmrouter
+too</h3>
+<p><strong>Every model call in Apex goes through llmrouter – text
+generation <em>and</em> embeddings</strong> (a test fails if any module
+imports an LLM SDK such as <code>ollama</code>, <code>anthropic</code>
+or <code>google.genai</code>, or hard-codes a model endpoint).
+Embeddings follow the same rules as chat, restricted to the providers
+that have an embeddings API:</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>Provider</th>
+<th>Embeddings</th>
+<th>Default embedding model</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>gemini</code></td>
+<td>yes</td>
+<td><code>gemini-embedding-001</code>
+(<code>GEMINI_EMBED_MODEL</code>)</td>
+</tr>
+<tr>
+<td><code>ollama</code></td>
+<td>yes</td>
+<td><code>qwen3-embedding:4b</code> (application default;
+<code>OLLAMA_EMBED_MODEL</code> / <code>--embedding-model</code>)</td>
+</tr>
+<tr>
+<td><code>llamacpp</code></td>
+<td>yes (server started with <code>--embeddings</code>;
+<code>LLAMACPP_EMBED_SERVER</code>)</td>
+<td>the loaded model</td>
+</tr>
+<tr>
+<td><code>claude-agent-*</code>, <code>claude</code>,
+<code>antigravity</code>, <code>codex</code></td>
+<td><strong>no</strong> – asking for them is a clear error</td>
+<td>–</td>
+</tr>
+</tbody>
+</table>
+<ol type="1">
+<li>Set explicitly – <code>--embedding-provider NAME</code>, else
+<code>EMBEDDING_BACKEND</code>, else
+<code>LLMROUTER_EMBEDDING_PROVIDER</code> → used, not probed.</li>
+<li><strong>Nothing set</strong> → auto-detection over
+<code>gemini</code> → <code>ollama</code> → <code>llamacpp</code>; the
+probe checks that the <strong>model exists</strong> (for Ollama:
+<code>ollama pull qwen3-embedding:4b</code>).
+<code>apexmusic providers --embeddings</code> shows the result.</li>
+</ol>
+<div class="sourceCode" id="cb16"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="ex">apexmusic</span> <span class="at">--embedding-provider</span> ollama lyrics <span class="st">&quot;midnight rain&quot;</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a><span class="ex">apexmusic</span> <span class="at">--embedding-provider</span> gemini <span class="at">--embedding-model</span> gemini-embedding-001 infer-lyrics <span class="st">&quot;midnight rain&quot;</span> <span class="at">--reindex</span></span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a><span class="ex">apexmusic</span> providers <span class="at">--embeddings</span></span></code></pre></div>
+<blockquote>
+<p><strong>Cloud embeddings send your lyric text to that
+provider.</strong> Auto-detection is consistent with chat (first
+available), so a machine with <code>GEMINI_API_KEY</code> set and no
+<code>--embedding-provider</code> will embed through Gemini. Pin
+<code>--embedding-provider ollama</code> (or
+<code>EMBEDDING_BACKEND=ollama</code>) to keep lyrics local. Vectors of
+different providers/models are never mixed: each embedding space has its
+own ChromaDB collection (a new one is indexed on first use;
+<code>--reindex</code> rebuilds the current one).</p>
+</blockquote>
 <p><strong>Which provider?</strong> Local providers
 (<code>ollama</code>, <code>llamacpp</code>) are free, private and
 offline; cloud providers are stronger at long-form creative writing.
@@ -626,14 +748,14 @@ plans)</td>
 </tr>
 </tbody>
 </table>
-<div class="sourceCode" id="cb17"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="ex">apexmusic</span> providers                       <span class="co"># table: which providers are usable and why not</span></span>
-<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="ex">apexmusic</span> providers <span class="at">--json</span>                <span class="co"># machine-readable</span></span>
-<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a><span class="ex">apexmusic</span> chat                            <span class="co"># auto-detected provider</span></span>
-<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a><span class="ex">apexmusic</span> <span class="at">--provider</span> gemini chat          <span class="co"># explicit provider</span></span>
-<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a><span class="ex">apexmusic</span> <span class="at">--provider</span> ollama <span class="at">--model</span> qwen3:8b lyrics <span class="st">&quot;midnight rain&quot;</span></span>
-<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a><span class="ex">apexmusic</span> lyrics <span class="st">&quot;midnight rain&quot;</span> <span class="at">--backend</span> claude</span>
-<span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a><span class="va">LLM_BACKEND</span><span class="op">=</span>ollama <span class="ex">apexmusic</span> infer <span class="st">&quot;midnight rain&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb18"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="ex">apexmusic</span> providers                       <span class="co"># table: which providers are usable and why not</span></span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a><span class="ex">apexmusic</span> providers <span class="at">--json</span>                <span class="co"># machine-readable</span></span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a><span class="ex">apexmusic</span> chat                            <span class="co"># auto-detected provider</span></span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a><span class="ex">apexmusic</span> <span class="at">--provider</span> gemini chat          <span class="co"># explicit provider</span></span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a><span class="ex">apexmusic</span> <span class="at">--provider</span> ollama <span class="at">--model</span> qwen3:8b lyrics <span class="st">&quot;midnight rain&quot;</span></span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a><span class="ex">apexmusic</span> lyrics <span class="st">&quot;midnight rain&quot;</span> <span class="at">--backend</span> claude</span>
+<span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a><span class="va">LLM_BACKEND</span><span class="op">=</span>ollama <span class="ex">apexmusic</span> infer <span class="st">&quot;midnight rain&quot;</span></span></code></pre></div>
 <p><strong>Models</strong> - precedence, highest first:
 <code>--model</code> -&gt; the provider’s environment variable
 (<code>CLAUDE_MODEL</code>, <code>OLLAMA_MODEL</code>,
@@ -676,14 +798,14 @@ Face model ID for Stable Diffusion - <code>device</code> (str): Device
 for inference (“cuda” or “cpu”) - <code>dtype</code> (torch.dtype): Data
 type for inference (float32 or float16)</p>
 <p><strong>Constructor</strong>:</p>
-<div class="sourceCode" id="cb18"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> <span class="fu">__init__</span>(</span>
-<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>    <span class="va">self</span>,</span>
-<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>    model_id: <span class="bu">str</span> <span class="op">=</span> <span class="st">&quot;runwayml/stable-diffusion-v1-5&quot;</span>,</span>
-<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a>    device: <span class="bu">str</span> <span class="op">=</span> <span class="st">&quot;cuda&quot;</span> <span class="cf">if</span> torch.cuda.is_available() <span class="cf">else</span> <span class="st">&quot;cpu&quot;</span>,</span>
-<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a>    dtype: torch.dtype <span class="op">=</span> torch.float16 <span class="cf">if</span> torch.cuda.is_available() <span class="cf">else</span> torch.float32,</span>
-<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a>    enable_attention_slicing: <span class="bu">bool</span> <span class="op">=</span> <span class="va">True</span>,</span>
-<span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
+<div class="sourceCode" id="cb19"><pre
+class="sourceCode python"><code class="sourceCode python"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> <span class="fu">__init__</span>(</span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>    <span class="va">self</span>,</span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>    model_id: <span class="bu">str</span> <span class="op">=</span> <span class="st">&quot;runwayml/stable-diffusion-v1-5&quot;</span>,</span>
+<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a>    device: <span class="bu">str</span> <span class="op">=</span> <span class="st">&quot;cuda&quot;</span> <span class="cf">if</span> torch.cuda.is_available() <span class="cf">else</span> <span class="st">&quot;cpu&quot;</span>,</span>
+<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a>    dtype: torch.dtype <span class="op">=</span> torch.float16 <span class="cf">if</span> torch.cuda.is_available() <span class="cf">else</span> torch.float32,</span>
+<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a>    enable_attention_slicing: <span class="bu">bool</span> <span class="op">=</span> <span class="va">True</span>,</span>
+<span id="cb19-7"><a href="#cb19-7" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
 <p><strong>Parameters</strong>: - <code>model_id</code> (str): Hugging
 Face model identifier. Default: “runwayml/stable-diffusion-v1-5” -
 <code>device</code> (str): Compute device (“cuda” for GPU or “cpu”).
@@ -710,28 +832,28 @@ Default: 1 - <code>seed</code> (int, optional): Random seed for
 reproducibility</p>
 <p><strong>Returns</strong>: List of PIL Image objects</p>
 <p><strong>Example</strong>:</p>
-<div class="sourceCode" id="cb19"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.llm.image <span class="im">import</span> ImageGenerator</span>
-<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>generator <span class="op">=</span> ImageGenerator()</span>
-<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Generate a single image</span></span>
-<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a>images <span class="op">=</span> generator.generate_from_prompt(</span>
-<span id="cb19-7"><a href="#cb19-7" aria-hidden="true" tabindex="-1"></a>    prompt<span class="op">=</span><span class="st">&quot;A dark cyberpunk cityscape at night with neon lights&quot;</span>,</span>
-<span id="cb19-8"><a href="#cb19-8" aria-hidden="true" tabindex="-1"></a>    negative_prompt<span class="op">=</span><span class="st">&quot;blurry, low quality, grainy&quot;</span>,</span>
-<span id="cb19-9"><a href="#cb19-9" aria-hidden="true" tabindex="-1"></a>    num_inference_steps<span class="op">=</span><span class="dv">50</span>,</span>
-<span id="cb19-10"><a href="#cb19-10" aria-hidden="true" tabindex="-1"></a>    guidance_scale<span class="op">=</span><span class="fl">7.5</span>,</span>
-<span id="cb19-11"><a href="#cb19-11" aria-hidden="true" tabindex="-1"></a>    seed<span class="op">=</span><span class="dv">42</span></span>
-<span id="cb19-12"><a href="#cb19-12" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb19-13"><a href="#cb19-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-14"><a href="#cb19-14" aria-hidden="true" tabindex="-1"></a><span class="co"># Save the image</span></span>
-<span id="cb19-15"><a href="#cb19-15" aria-hidden="true" tabindex="-1"></a>images[<span class="dv">0</span>].save(<span class="st">&quot;output.png&quot;</span>)</span>
-<span id="cb19-16"><a href="#cb19-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-17"><a href="#cb19-17" aria-hidden="true" tabindex="-1"></a><span class="co"># Generate multiple variations</span></span>
-<span id="cb19-18"><a href="#cb19-18" aria-hidden="true" tabindex="-1"></a>images <span class="op">=</span> generator.generate_from_prompt(</span>
-<span id="cb19-19"><a href="#cb19-19" aria-hidden="true" tabindex="-1"></a>    prompt<span class="op">=</span><span class="st">&quot;Abstract music visualizer&quot;</span>,</span>
-<span id="cb19-20"><a href="#cb19-20" aria-hidden="true" tabindex="-1"></a>    num_images_per_prompt<span class="op">=</span><span class="dv">4</span></span>
-<span id="cb19-21"><a href="#cb19-21" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
+<div class="sourceCode" id="cb20"><pre
+class="sourceCode python"><code class="sourceCode python"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.llm.image <span class="im">import</span> ImageGenerator</span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a>generator <span class="op">=</span> ImageGenerator()</span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Generate a single image</span></span>
+<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a>images <span class="op">=</span> generator.generate_from_prompt(</span>
+<span id="cb20-7"><a href="#cb20-7" aria-hidden="true" tabindex="-1"></a>    prompt<span class="op">=</span><span class="st">&quot;A dark cyberpunk cityscape at night with neon lights&quot;</span>,</span>
+<span id="cb20-8"><a href="#cb20-8" aria-hidden="true" tabindex="-1"></a>    negative_prompt<span class="op">=</span><span class="st">&quot;blurry, low quality, grainy&quot;</span>,</span>
+<span id="cb20-9"><a href="#cb20-9" aria-hidden="true" tabindex="-1"></a>    num_inference_steps<span class="op">=</span><span class="dv">50</span>,</span>
+<span id="cb20-10"><a href="#cb20-10" aria-hidden="true" tabindex="-1"></a>    guidance_scale<span class="op">=</span><span class="fl">7.5</span>,</span>
+<span id="cb20-11"><a href="#cb20-11" aria-hidden="true" tabindex="-1"></a>    seed<span class="op">=</span><span class="dv">42</span></span>
+<span id="cb20-12"><a href="#cb20-12" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb20-13"><a href="#cb20-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-14"><a href="#cb20-14" aria-hidden="true" tabindex="-1"></a><span class="co"># Save the image</span></span>
+<span id="cb20-15"><a href="#cb20-15" aria-hidden="true" tabindex="-1"></a>images[<span class="dv">0</span>].save(<span class="st">&quot;output.png&quot;</span>)</span>
+<span id="cb20-16"><a href="#cb20-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-17"><a href="#cb20-17" aria-hidden="true" tabindex="-1"></a><span class="co"># Generate multiple variations</span></span>
+<span id="cb20-18"><a href="#cb20-18" aria-hidden="true" tabindex="-1"></a>images <span class="op">=</span> generator.generate_from_prompt(</span>
+<span id="cb20-19"><a href="#cb20-19" aria-hidden="true" tabindex="-1"></a>    prompt<span class="op">=</span><span class="st">&quot;Abstract music visualizer&quot;</span>,</span>
+<span id="cb20-20"><a href="#cb20-20" aria-hidden="true" tabindex="-1"></a>    num_images_per_prompt<span class="op">=</span><span class="dv">4</span></span>
+<span id="cb20-21"><a href="#cb20-21" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
 <h5
 id="generate_from_referenceprompt-reference_image-negative_promptnone-strength0.75-...---listimage.image"><code>generate_from_reference(prompt, reference_image, negative_prompt=None, strength=0.75, ...) -&gt; List[Image.Image]</code></h5>
 <p>Generate images using a reference image and text prompt.</p>
@@ -750,14 +872,14 @@ Default: 1 - <code>seed</code> (int, optional): Random seed for
 reproducibility</p>
 <p><strong>Returns</strong>: List of PIL Image objects</p>
 <p><strong>Example</strong>:</p>
-<div class="sourceCode" id="cb20"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Use reference image to guide generation</span></span>
-<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a>images <span class="op">=</span> generator.generate_from_reference(</span>
-<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a>    prompt<span class="op">=</span><span class="st">&quot;Transform to dark cyberpunk style&quot;</span>,</span>
-<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a>    reference_image<span class="op">=</span><span class="st">&quot;original_photo.jpg&quot;</span>,</span>
-<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a>    strength<span class="op">=</span><span class="fl">0.75</span>,</span>
-<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a>    guidance_scale<span class="op">=</span><span class="fl">7.5</span></span>
-<span id="cb20-7"><a href="#cb20-7" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
+<div class="sourceCode" id="cb21"><pre
+class="sourceCode python"><code class="sourceCode python"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Use reference image to guide generation</span></span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a>images <span class="op">=</span> generator.generate_from_reference(</span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>    prompt<span class="op">=</span><span class="st">&quot;Transform to dark cyberpunk style&quot;</span>,</span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a>    reference_image<span class="op">=</span><span class="st">&quot;original_photo.jpg&quot;</span>,</span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a>    strength<span class="op">=</span><span class="fl">0.75</span>,</span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a>    guidance_scale<span class="op">=</span><span class="fl">7.5</span></span>
+<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
 <hr />
 <h3 id="apexmusic.llm.musicvideo">apexmusic.llm.musicvideo</h3>
 <p>Music video director service for orchestrating video concept
@@ -818,34 +940,35 @@ description or creative direction - <code>chat_service</code>
 <code>artist_name</code> (str): Artist name for context (default: “Apex
 Music Machine”)</p>
 <p><strong>Constructor</strong>:</p>
-<div class="sourceCode" id="cb21"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, llm_service: AbstractChat, artist_name: <span class="bu">str</span> <span class="op">=</span> <span class="st">&quot;Apex Music Machine&quot;</span>) <span class="op">-&gt;</span> <span class="va">None</span></span></code></pre></div>
-<p><strong>Parameters</strong>: - <code>llm_service</code>
-(AbstractChat): Initialized chat service (OllamaChat, etc.) -
-<code>artist_name</code> (str): Artist name for video context</p>
-<p><strong>Example</strong>:</p>
 <div class="sourceCode" id="cb22"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.llm.chat <span class="im">import</span> OllamaChat</span>
-<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.llm.musicvideo <span class="im">import</span> MusicVideoDirector</span>
-<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb22-4"><a href="#cb22-4" aria-hidden="true" tabindex="-1"></a>llm <span class="op">=</span> OllamaChat()</span>
-<span id="cb22-5"><a href="#cb22-5" aria-hidden="true" tabindex="-1"></a>director <span class="op">=</span> MusicVideoDirector(llm, artist_name<span class="op">=</span><span class="st">&quot;Your Band Name&quot;</span>)</span>
-<span id="cb22-6"><a href="#cb22-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb22-7"><a href="#cb22-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Analyze song and create concepts</span></span>
-<span id="cb22-8"><a href="#cb22-8" aria-hidden="true" tabindex="-1"></a>director.run(</span>
-<span id="cb22-9"><a href="#cb22-9" aria-hidden="true" tabindex="-1"></a>    clip_description<span class="op">=</span><span class="st">&quot;A dark, atmospheric journey through midnight&quot;</span>,</span>
-<span id="cb22-10"><a href="#cb22-10" aria-hidden="true" tabindex="-1"></a>    song_title<span class="op">=</span><span class="st">&quot;Midnight Dreams&quot;</span>,</span>
-<span id="cb22-11"><a href="#cb22-11" aria-hidden="true" tabindex="-1"></a>    lyrics<span class="op">=</span><span class="st">&quot;Your song lyrics here...&quot;</span>,</span>
-<span id="cb22-12"><a href="#cb22-12" aria-hidden="true" tabindex="-1"></a>    duration<span class="op">=</span>timedelta(minutes<span class="op">=</span><span class="dv">4</span>),</span>
-<span id="cb22-13"><a href="#cb22-13" aria-hidden="true" tabindex="-1"></a>    language<span class="op">=</span><span class="st">&quot;english&quot;</span></span>
-<span id="cb22-14"><a href="#cb22-14" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb22-15"><a href="#cb22-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb22-16"><a href="#cb22-16" aria-hidden="true" tabindex="-1"></a><span class="co"># Get results</span></span>
-<span id="cb22-17"><a href="#cb22-17" aria-hidden="true" tabindex="-1"></a>plan <span class="op">=</span> director.get_full_plan()</span>
-<span id="cb22-18"><a href="#cb22-18" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(plan)</span>
-<span id="cb22-19"><a href="#cb22-19" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb22-20"><a href="#cb22-20" aria-hidden="true" tabindex="-1"></a><span class="co"># Save for later use</span></span>
-<span id="cb22-21"><a href="#cb22-21" aria-hidden="true" tabindex="-1"></a>director.save(<span class="st">&quot;video_plan.json&quot;</span>)</span></code></pre></div>
+class="sourceCode python"><code class="sourceCode python"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, llm_service: AbstractChat, artist_name: <span class="bu">str</span> <span class="op">=</span> <span class="st">&quot;Apex Music Machine&quot;</span>) <span class="op">-&gt;</span> <span class="va">None</span></span></code></pre></div>
+<p><strong>Parameters</strong>: - <code>llm_service</code>
+(AbstractChat): Initialized chat service (any llmrouter provider, see
+<code>create_llm</code>) - <code>artist_name</code> (str): Artist name
+for video context</p>
+<p><strong>Example</strong>:</p>
+<div class="sourceCode" id="cb23"><pre
+class="sourceCode python"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.llm.chat <span class="im">import</span> create_llm</span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.llm.musicvideo <span class="im">import</span> MusicVideoDirector</span>
+<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-4"><a href="#cb23-4" aria-hidden="true" tabindex="-1"></a>llm <span class="op">=</span> create_llm()   <span class="co"># auto-detected provider</span></span>
+<span id="cb23-5"><a href="#cb23-5" aria-hidden="true" tabindex="-1"></a>director <span class="op">=</span> MusicVideoDirector(llm, artist_name<span class="op">=</span><span class="st">&quot;Your Band Name&quot;</span>)</span>
+<span id="cb23-6"><a href="#cb23-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-7"><a href="#cb23-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Analyze song and create concepts</span></span>
+<span id="cb23-8"><a href="#cb23-8" aria-hidden="true" tabindex="-1"></a>director.run(</span>
+<span id="cb23-9"><a href="#cb23-9" aria-hidden="true" tabindex="-1"></a>    clip_description<span class="op">=</span><span class="st">&quot;A dark, atmospheric journey through midnight&quot;</span>,</span>
+<span id="cb23-10"><a href="#cb23-10" aria-hidden="true" tabindex="-1"></a>    song_title<span class="op">=</span><span class="st">&quot;Midnight Dreams&quot;</span>,</span>
+<span id="cb23-11"><a href="#cb23-11" aria-hidden="true" tabindex="-1"></a>    lyrics<span class="op">=</span><span class="st">&quot;Your song lyrics here...&quot;</span>,</span>
+<span id="cb23-12"><a href="#cb23-12" aria-hidden="true" tabindex="-1"></a>    duration<span class="op">=</span>timedelta(minutes<span class="op">=</span><span class="dv">4</span>),</span>
+<span id="cb23-13"><a href="#cb23-13" aria-hidden="true" tabindex="-1"></a>    language<span class="op">=</span><span class="st">&quot;english&quot;</span></span>
+<span id="cb23-14"><a href="#cb23-14" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb23-15"><a href="#cb23-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-16"><a href="#cb23-16" aria-hidden="true" tabindex="-1"></a><span class="co"># Get results</span></span>
+<span id="cb23-17"><a href="#cb23-17" aria-hidden="true" tabindex="-1"></a>plan <span class="op">=</span> director.get_full_plan()</span>
+<span id="cb23-18"><a href="#cb23-18" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(plan)</span>
+<span id="cb23-19"><a href="#cb23-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-20"><a href="#cb23-20" aria-hidden="true" tabindex="-1"></a><span class="co"># Save for later use</span></span>
+<span id="cb23-21"><a href="#cb23-21" aria-hidden="true" tabindex="-1"></a>director.save(<span class="st">&quot;video_plan.json&quot;</span>)</span></code></pre></div>
 <hr />
 <h2 id="processing-package-apexmusic.processing">Processing Package
 (apexmusic.processing)</h2>
@@ -870,8 +993,8 @@ Whether to use Selenium for browser automation -
 <code>selenium_available</code> (bool): Flag indicating Selenium
 availability</p>
 <p><strong>Constructor</strong>:</p>
-<div class="sourceCode" id="cb23"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, use_selenium: <span class="bu">bool</span> <span class="op">=</span> <span class="va">True</span>):</span></code></pre></div>
+<div class="sourceCode" id="cb24"><pre
+class="sourceCode python"><code class="sourceCode python"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, use_selenium: <span class="bu">bool</span> <span class="op">=</span> <span class="va">True</span>):</span></code></pre></div>
 <p><strong>Parameters</strong>: - <code>use_selenium</code> (bool):
 Prefer Selenium. Falls back to webbrowser if unavailable. Default:
 True</p>
@@ -888,33 +1011,33 @@ Default: 1 - Total opened = len(urls) × num_instances -
 auto-closing. Default: 60 - <code>auto_close</code> (bool):
 Automatically close after duration. Default: True</p>
 <p><strong>Example</strong>:</p>
-<div class="sourceCode" id="cb24"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.processing.bots <span class="im">import</span> BrowserBot</span>
-<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a>bot <span class="op">=</span> BrowserBot(use_selenium<span class="op">=</span><span class="va">True</span>)</span>
-<span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb24-5"><a href="#cb24-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Open single URL in 5 browsers for 30 seconds</span></span>
-<span id="cb24-6"><a href="#cb24-6" aria-hidden="true" tabindex="-1"></a>bot.open_browsers(</span>
-<span id="cb24-7"><a href="#cb24-7" aria-hidden="true" tabindex="-1"></a>    urls<span class="op">=</span><span class="st">&quot;https://www.youtube.com/watch?v=dQw4w9WgXcQ&quot;</span>,</span>
-<span id="cb24-8"><a href="#cb24-8" aria-hidden="true" tabindex="-1"></a>    num_instances<span class="op">=</span><span class="dv">5</span>,</span>
-<span id="cb24-9"><a href="#cb24-9" aria-hidden="true" tabindex="-1"></a>    duration_seconds<span class="op">=</span><span class="dv">30</span>,</span>
-<span id="cb24-10"><a href="#cb24-10" aria-hidden="true" tabindex="-1"></a>    auto_close<span class="op">=</span><span class="va">True</span></span>
-<span id="cb24-11"><a href="#cb24-11" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb24-12"><a href="#cb24-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb24-13"><a href="#cb24-13" aria-hidden="true" tabindex="-1"></a><span class="co"># Open multiple URLs, 3 instances each, manual close</span></span>
-<span id="cb24-14"><a href="#cb24-14" aria-hidden="true" tabindex="-1"></a>bot.open_browsers(</span>
-<span id="cb24-15"><a href="#cb24-15" aria-hidden="true" tabindex="-1"></a>    urls<span class="op">=</span>[<span class="st">&quot;https://youtube.com/watch?v=...&quot;</span>, <span class="st">&quot;https://youtube.com/watch?v=...&quot;</span>],</span>
-<span id="cb24-16"><a href="#cb24-16" aria-hidden="true" tabindex="-1"></a>    num_instances<span class="op">=</span><span class="dv">3</span>,</span>
-<span id="cb24-17"><a href="#cb24-17" aria-hidden="true" tabindex="-1"></a>    auto_close<span class="op">=</span><span class="va">False</span></span>
-<span id="cb24-18"><a href="#cb24-18" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb24-19"><a href="#cb24-19" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb24-20"><a href="#cb24-20" aria-hidden="true" tabindex="-1"></a><span class="co"># Later close manually</span></span>
-<span id="cb24-21"><a href="#cb24-21" aria-hidden="true" tabindex="-1"></a>bot.close_all()</span></code></pre></div>
+<div class="sourceCode" id="cb25"><pre
+class="sourceCode python"><code class="sourceCode python"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.processing.bots <span class="im">import</span> BrowserBot</span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a>bot <span class="op">=</span> BrowserBot(use_selenium<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Open single URL in 5 browsers for 30 seconds</span></span>
+<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a>bot.open_browsers(</span>
+<span id="cb25-7"><a href="#cb25-7" aria-hidden="true" tabindex="-1"></a>    urls<span class="op">=</span><span class="st">&quot;https://www.youtube.com/watch?v=dQw4w9WgXcQ&quot;</span>,</span>
+<span id="cb25-8"><a href="#cb25-8" aria-hidden="true" tabindex="-1"></a>    num_instances<span class="op">=</span><span class="dv">5</span>,</span>
+<span id="cb25-9"><a href="#cb25-9" aria-hidden="true" tabindex="-1"></a>    duration_seconds<span class="op">=</span><span class="dv">30</span>,</span>
+<span id="cb25-10"><a href="#cb25-10" aria-hidden="true" tabindex="-1"></a>    auto_close<span class="op">=</span><span class="va">True</span></span>
+<span id="cb25-11"><a href="#cb25-11" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb25-12"><a href="#cb25-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-13"><a href="#cb25-13" aria-hidden="true" tabindex="-1"></a><span class="co"># Open multiple URLs, 3 instances each, manual close</span></span>
+<span id="cb25-14"><a href="#cb25-14" aria-hidden="true" tabindex="-1"></a>bot.open_browsers(</span>
+<span id="cb25-15"><a href="#cb25-15" aria-hidden="true" tabindex="-1"></a>    urls<span class="op">=</span>[<span class="st">&quot;https://youtube.com/watch?v=...&quot;</span>, <span class="st">&quot;https://youtube.com/watch?v=...&quot;</span>],</span>
+<span id="cb25-16"><a href="#cb25-16" aria-hidden="true" tabindex="-1"></a>    num_instances<span class="op">=</span><span class="dv">3</span>,</span>
+<span id="cb25-17"><a href="#cb25-17" aria-hidden="true" tabindex="-1"></a>    auto_close<span class="op">=</span><span class="va">False</span></span>
+<span id="cb25-18"><a href="#cb25-18" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb25-19"><a href="#cb25-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-20"><a href="#cb25-20" aria-hidden="true" tabindex="-1"></a><span class="co"># Later close manually</span></span>
+<span id="cb25-21"><a href="#cb25-21" aria-hidden="true" tabindex="-1"></a>bot.close_all()</span></code></pre></div>
 <h5 id="close_all---none"><code>close_all() -&gt; None</code></h5>
 <p>Close all open browser instances (both Selenium and webbrowser).</p>
 <p><strong>Example</strong>:</p>
-<div class="sourceCode" id="cb25"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a>bot.close_all()  <span class="co"># Closes all instances</span></span></code></pre></div>
+<div class="sourceCode" id="cb26"><pre
+class="sourceCode python"><code class="sourceCode python"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a>bot.close_all()  <span class="co"># Closes all instances</span></span></code></pre></div>
 <p><strong>Error Handling</strong>: - Gracefully falls back from
 Selenium to webbrowser if Selenium not installed - Handles individual
 browser crashes without affecting others - Thread-safe closing of all
@@ -938,13 +1061,15 @@ of the artist - <code>llm_service</code> (AbstractChat): Language model
 service instance - <code>director</code> (MusicVideoDirector): Director
 service for orchestration</p>
 <p><strong>Constructor</strong>:</p>
-<div class="sourceCode" id="cb26"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, llm_service: AbstractChat, <span class="op">**</span>kwargs) <span class="op">-&gt;</span> <span class="va">None</span></span></code></pre></div>
+<div class="sourceCode" id="cb27"><pre
+class="sourceCode python"><code class="sourceCode python"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, llm_service: AbstractChat, <span class="op">**</span>kwargs) <span class="op">-&gt;</span> <span class="va">None</span></span></code></pre></div>
 <p><strong>Parameters</strong>: - <code>llm_service</code>
-(AbstractChat, optional): Initialized chat service. Auto-creates
-OllamaChat if None - <strong>Keyword Arguments</strong>: -
-<code>model</code> (str): Model name if creating OllamaChat -
-<code>base_url</code> (str): Ollama server URL if creating OllamaChat -
+(AbstractChat, optional): Initialized chat service. Created with
+<code>create_llm</code> if None - <strong>Keyword Arguments</strong>: -
+<code>provider</code> (str): llmrouter provider when creating the
+service (blank = auto-detect) - <code>model</code> (str): Model name
+when creating the service - <code>base_url</code> (str): Ollama server
+URL (selects the <code>ollama</code> provider) -
 <code>artist_name</code> (str): Artist name for context (default: “Apex
 Music Machine”)</p>
 <h5
@@ -959,37 +1084,37 @@ Total song duration (default: 4 minutes) - <code>prompt</code> (str):
 Additional creative prompt (default:”“) - <code>language</code> (str):
 Language for analysis (default:”portuguese”)</p>
 <p><strong>Example</strong>:</p>
-<div class="sourceCode" id="cb27"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.processing.video <span class="im">import</span> MusicVideoGenerator</span>
-<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.llm.chat <span class="im">import</span> OllamaChat</span>
-<span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
-<span id="cb27-4"><a href="#cb27-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb27-5"><a href="#cb27-5" aria-hidden="true" tabindex="-1"></a><span class="co"># With existing LLM service</span></span>
-<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a>llm <span class="op">=</span> OllamaChat()</span>
-<span id="cb27-7"><a href="#cb27-7" aria-hidden="true" tabindex="-1"></a>generator <span class="op">=</span> MusicVideoGenerator(llm, artist_name<span class="op">=</span><span class="st">&quot;Apex Band&quot;</span>)</span>
-<span id="cb27-8"><a href="#cb27-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb27-9"><a href="#cb27-9" aria-hidden="true" tabindex="-1"></a><span class="co"># Run video generation</span></span>
-<span id="cb27-10"><a href="#cb27-10" aria-hidden="true" tabindex="-1"></a>generator.run(</span>
-<span id="cb27-11"><a href="#cb27-11" aria-hidden="true" tabindex="-1"></a>    clip_description<span class="op">=</span><span class="st">&quot;Dark atmospheric visuals with neon accents&quot;</span>,</span>
-<span id="cb27-12"><a href="#cb27-12" aria-hidden="true" tabindex="-1"></a>    song_title<span class="op">=</span><span class="st">&quot;Midnight Echo&quot;</span>,</span>
-<span id="cb27-13"><a href="#cb27-13" aria-hidden="true" tabindex="-1"></a>    lyrics<span class="op">=</span><span class="st">&quot;Your full song lyrics...&quot;</span>,</span>
-<span id="cb27-14"><a href="#cb27-14" aria-hidden="true" tabindex="-1"></a>    duration<span class="op">=</span>timedelta(minutes<span class="op">=</span><span class="dv">3</span>, seconds<span class="op">=</span><span class="dv">45</span>),</span>
-<span id="cb27-15"><a href="#cb27-15" aria-hidden="true" tabindex="-1"></a>    language<span class="op">=</span><span class="st">&quot;english&quot;</span></span>
-<span id="cb27-16"><a href="#cb27-16" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb27-17"><a href="#cb27-17" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb27-18"><a href="#cb27-18" aria-hidden="true" tabindex="-1"></a><span class="co"># Or with auto-creation of LLM service</span></span>
-<span id="cb27-19"><a href="#cb27-19" aria-hidden="true" tabindex="-1"></a>generator <span class="op">=</span> MusicVideoGenerator(</span>
-<span id="cb27-20"><a href="#cb27-20" aria-hidden="true" tabindex="-1"></a>    llm_service<span class="op">=</span><span class="va">None</span>,</span>
-<span id="cb27-21"><a href="#cb27-21" aria-hidden="true" tabindex="-1"></a>    model<span class="op">=</span><span class="st">&quot;qwen3:8b&quot;</span>,</span>
-<span id="cb27-22"><a href="#cb27-22" aria-hidden="true" tabindex="-1"></a>    artist_name<span class="op">=</span><span class="st">&quot;Your Band&quot;</span></span>
-<span id="cb27-23"><a href="#cb27-23" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb27-24"><a href="#cb27-24" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb27-25"><a href="#cb27-25" aria-hidden="true" tabindex="-1"></a>generator.run(</span>
-<span id="cb27-26"><a href="#cb27-26" aria-hidden="true" tabindex="-1"></a>    clip_description<span class="op">=</span><span class="st">&quot;Abstract cyberpunk narrative&quot;</span>,</span>
-<span id="cb27-27"><a href="#cb27-27" aria-hidden="true" tabindex="-1"></a>    song_title<span class="op">=</span><span class="st">&quot;Digital Dreams&quot;</span>,</span>
-<span id="cb27-28"><a href="#cb27-28" aria-hidden="true" tabindex="-1"></a>    lyrics<span class="op">=</span><span class="st">&quot;...&quot;</span>,</span>
-<span id="cb27-29"><a href="#cb27-29" aria-hidden="true" tabindex="-1"></a>    duration<span class="op">=</span>timedelta(minutes<span class="op">=</span><span class="dv">4</span>)</span>
-<span id="cb27-30"><a href="#cb27-30" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
+<div class="sourceCode" id="cb28"><pre
+class="sourceCode python"><code class="sourceCode python"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.processing.video <span class="im">import</span> MusicVideoGenerator</span>
+<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.llm.chat <span class="im">import</span> create_llm</span>
+<span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-5"><a href="#cb28-5" aria-hidden="true" tabindex="-1"></a><span class="co"># With existing LLM service</span></span>
+<span id="cb28-6"><a href="#cb28-6" aria-hidden="true" tabindex="-1"></a>llm <span class="op">=</span> create_llm(<span class="st">&quot;ollama&quot;</span>)</span>
+<span id="cb28-7"><a href="#cb28-7" aria-hidden="true" tabindex="-1"></a>generator <span class="op">=</span> MusicVideoGenerator(llm, artist_name<span class="op">=</span><span class="st">&quot;Apex Band&quot;</span>)</span>
+<span id="cb28-8"><a href="#cb28-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-9"><a href="#cb28-9" aria-hidden="true" tabindex="-1"></a><span class="co"># Run video generation</span></span>
+<span id="cb28-10"><a href="#cb28-10" aria-hidden="true" tabindex="-1"></a>generator.run(</span>
+<span id="cb28-11"><a href="#cb28-11" aria-hidden="true" tabindex="-1"></a>    clip_description<span class="op">=</span><span class="st">&quot;Dark atmospheric visuals with neon accents&quot;</span>,</span>
+<span id="cb28-12"><a href="#cb28-12" aria-hidden="true" tabindex="-1"></a>    song_title<span class="op">=</span><span class="st">&quot;Midnight Echo&quot;</span>,</span>
+<span id="cb28-13"><a href="#cb28-13" aria-hidden="true" tabindex="-1"></a>    lyrics<span class="op">=</span><span class="st">&quot;Your full song lyrics...&quot;</span>,</span>
+<span id="cb28-14"><a href="#cb28-14" aria-hidden="true" tabindex="-1"></a>    duration<span class="op">=</span>timedelta(minutes<span class="op">=</span><span class="dv">3</span>, seconds<span class="op">=</span><span class="dv">45</span>),</span>
+<span id="cb28-15"><a href="#cb28-15" aria-hidden="true" tabindex="-1"></a>    language<span class="op">=</span><span class="st">&quot;english&quot;</span></span>
+<span id="cb28-16"><a href="#cb28-16" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb28-17"><a href="#cb28-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-18"><a href="#cb28-18" aria-hidden="true" tabindex="-1"></a><span class="co"># Or with auto-creation of LLM service</span></span>
+<span id="cb28-19"><a href="#cb28-19" aria-hidden="true" tabindex="-1"></a>generator <span class="op">=</span> MusicVideoGenerator(</span>
+<span id="cb28-20"><a href="#cb28-20" aria-hidden="true" tabindex="-1"></a>    llm_service<span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb28-21"><a href="#cb28-21" aria-hidden="true" tabindex="-1"></a>    model<span class="op">=</span><span class="st">&quot;qwen3:8b&quot;</span>,</span>
+<span id="cb28-22"><a href="#cb28-22" aria-hidden="true" tabindex="-1"></a>    artist_name<span class="op">=</span><span class="st">&quot;Your Band&quot;</span></span>
+<span id="cb28-23"><a href="#cb28-23" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb28-24"><a href="#cb28-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-25"><a href="#cb28-25" aria-hidden="true" tabindex="-1"></a>generator.run(</span>
+<span id="cb28-26"><a href="#cb28-26" aria-hidden="true" tabindex="-1"></a>    clip_description<span class="op">=</span><span class="st">&quot;Abstract cyberpunk narrative&quot;</span>,</span>
+<span id="cb28-27"><a href="#cb28-27" aria-hidden="true" tabindex="-1"></a>    song_title<span class="op">=</span><span class="st">&quot;Digital Dreams&quot;</span>,</span>
+<span id="cb28-28"><a href="#cb28-28" aria-hidden="true" tabindex="-1"></a>    lyrics<span class="op">=</span><span class="st">&quot;...&quot;</span>,</span>
+<span id="cb28-29"><a href="#cb28-29" aria-hidden="true" tabindex="-1"></a>    duration<span class="op">=</span>timedelta(minutes<span class="op">=</span><span class="dv">4</span>)</span>
+<span id="cb28-30"><a href="#cb28-30" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
 <p><strong>Output</strong>: - Generates comprehensive music video plan -
 Saves plan to <code>c:\temp\{song_title}_music_video_plan.json</code> -
 Prints full plan with scenes, concepts, and generation prompts</p>
@@ -1002,6 +1127,7 @@ Prints full plan with scenes, concepts, and generation prompts</p>
 │   ├── constants.py                # Defaults (models, servers, folders)
 │   ├── llm/
 │   │   ├── chat.py                 # create_llm(): thin layer over llmrouter + application model defaults
+│   │   ├── embeddings.py           # create_app_embedder(): embeddings over llmrouter + collection naming
 │   │   ├── image.py                # ImageGenerator / VideoGenerator (diffusers)
 │   │   └── musicvideo.py           # MusicVideoDirector (LLM-planned scenes and prompts)
 │   └── processing/
@@ -1028,8 +1154,6 @@ Prints full plan with scenes, concepts, and generation prompts</p>
 chat – Claude Agent SDK / API, Gemini API, Antigravity CLI, OpenAI
 Codex, Ollama, llama.cpp (<a
 href="https://github.com/fortalbrz/llmrouter">repo</a>)</li>
-<li><strong>ollama</strong>: Ollama Python client (also used for the
-lyric embeddings)</li>
 <li><strong>chromadb</strong>: vector store for the lyric RAG</li>
 <li><strong>diffusers</strong>, <strong>transformers</strong>,
 <strong>accelerate</strong>, <strong>torch</strong>: image / video
@@ -1052,34 +1176,36 @@ type checking</li>
 <h3 id="external-tools">External tools</h3>
 <ul>
 <li><strong>FFmpeg / FFprobe</strong> (NVENC for <code>cartoon</code>),
-<strong>Docker</strong> (Suno gateway), <strong>Ollama</strong>
-(embeddings and local LLMs), <strong>Selenium</strong> (optional,
-<code>bots</code>)</li>
+<strong>Docker</strong> (Suno gateway), an LLM/embedding backend of your
+choice (e.g. <strong>Ollama</strong>), <strong>Selenium</strong>
+(optional, <code>bots</code>)</li>
 </ul>
 <h2 id="configuration">Configuration</h2>
 <h3 id="environment-variables">Environment Variables</h3>
-<div class="sourceCode" id="cb29"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Provider selection (all optional; unset = auto-detect, see &quot;LLM providers&quot;)</span></span>
-<span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">LLM_BACKEND</span><span class="op">=</span><span class="st">&quot;ollama&quot;</span>            <span class="co"># same names as --provider; or LLMROUTER_PROVIDER</span></span>
-<span id="cb29-3"><a href="#cb29-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb29-4"><a href="#cb29-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Credentials / servers, one block per provider you use</span></span>
-<span id="cb29-5"><a href="#cb29-5" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">CLAUDE_CODE_OAUTH_TOKEN</span><span class="op">=</span><span class="st">&quot;...&quot;</span>   <span class="co"># claude-agent-token   (claude setup-token)</span></span>
-<span id="cb29-6"><a href="#cb29-6" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">ANTHROPIC_API_KEY</span><span class="op">=</span><span class="st">&quot;sk-ant-...&quot;</span>  <span class="co"># claude (API)</span></span>
-<span id="cb29-7"><a href="#cb29-7" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">GEMINI_API_KEY</span><span class="op">=</span><span class="st">&quot;...&quot;</span>            <span class="co"># gemini</span></span>
-<span id="cb29-8"><a href="#cb29-8" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OLLAMA_SERVER</span><span class="op">=</span><span class="st">&quot;http://localhost:11434&quot;</span></span>
-<span id="cb29-9"><a href="#cb29-9" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">LLAMACPP_SERVER</span><span class="op">=</span><span class="st">&quot;http://localhost:8080&quot;</span></span>
-<span id="cb29-10"><a href="#cb29-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb29-11"><a href="#cb29-11" aria-hidden="true" tabindex="-1"></a><span class="co"># Model overrides (rank below --model, above the application defaults)</span></span>
-<span id="cb29-12"><a href="#cb29-12" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">CLAUDE_MODEL</span><span class="op">=</span><span class="st">&quot;claude-sonnet-4-6&quot;</span></span>
-<span id="cb29-13"><a href="#cb29-13" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OLLAMA_MODEL</span><span class="op">=</span><span class="st">&quot;qwen3:8b&quot;</span></span>
-<span id="cb29-14"><a href="#cb29-14" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">GEMINI_MODEL</span><span class="op">=</span><span class="st">&quot;gemini-3.5-flash&quot;</span></span>
-<span id="cb29-15"><a href="#cb29-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb29-16"><a href="#cb29-16" aria-hidden="true" tabindex="-1"></a><span class="co"># Other pipeline steps</span></span>
-<span id="cb29-17"><a href="#cb29-17" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OLLAMA_EMBED_MODEL</span><span class="op">=</span><span class="st">&quot;qwen3-embedding:4b&quot;</span>   <span class="co"># lyric embeddings (always served by Ollama)</span></span>
-<span id="cb29-18"><a href="#cb29-18" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">GENIUS_API_KEY</span><span class="op">=</span><span class="st">&quot;...&quot;</span>                      <span class="co"># download-lyrics (otherwise AZLyrics scraping)</span></span>
-<span id="cb29-19"><a href="#cb29-19" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">SUNO_COOKIE</span><span class="op">=</span><span class="st">&quot;...&quot;</span>                         <span class="co"># generate-music / suno-gateway</span></span>
-<span id="cb29-20"><a href="#cb29-20" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">SUNO_API_URL</span><span class="op">=</span><span class="st">&quot;http://localhost:3000&quot;</span>      <span class="co"># Suno gateway URL</span></span>
-<span id="cb29-21"><a href="#cb29-21" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">YOUTUBE_CLIENT_SECRET</span><span class="op">=</span><span class="st">&quot;client_secret.json&quot;</span>   <span class="co"># upload-youtube (OAuth client secret)</span></span></code></pre></div>
+<div class="sourceCode" id="cb30"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Provider selection (all optional; unset = auto-detect, see &quot;LLM providers&quot;)</span></span>
+<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">LLM_BACKEND</span><span class="op">=</span><span class="st">&quot;ollama&quot;</span>            <span class="co"># same names as --provider; or LLMROUTER_PROVIDER</span></span>
+<span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-4"><a href="#cb30-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Credentials / servers, one block per provider you use</span></span>
+<span id="cb30-5"><a href="#cb30-5" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">CLAUDE_CODE_OAUTH_TOKEN</span><span class="op">=</span><span class="st">&quot;...&quot;</span>   <span class="co"># claude-agent-token   (claude setup-token)</span></span>
+<span id="cb30-6"><a href="#cb30-6" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">ANTHROPIC_API_KEY</span><span class="op">=</span><span class="st">&quot;sk-ant-...&quot;</span>  <span class="co"># claude (API)</span></span>
+<span id="cb30-7"><a href="#cb30-7" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">GEMINI_API_KEY</span><span class="op">=</span><span class="st">&quot;...&quot;</span>            <span class="co"># gemini</span></span>
+<span id="cb30-8"><a href="#cb30-8" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OLLAMA_SERVER</span><span class="op">=</span><span class="st">&quot;http://localhost:11434&quot;</span></span>
+<span id="cb30-9"><a href="#cb30-9" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">LLAMACPP_SERVER</span><span class="op">=</span><span class="st">&quot;http://localhost:8080&quot;</span></span>
+<span id="cb30-10"><a href="#cb30-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-11"><a href="#cb30-11" aria-hidden="true" tabindex="-1"></a><span class="co"># Model overrides (rank below --model, above the application defaults)</span></span>
+<span id="cb30-12"><a href="#cb30-12" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">CLAUDE_MODEL</span><span class="op">=</span><span class="st">&quot;claude-sonnet-4-6&quot;</span></span>
+<span id="cb30-13"><a href="#cb30-13" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OLLAMA_MODEL</span><span class="op">=</span><span class="st">&quot;qwen3:8b&quot;</span></span>
+<span id="cb30-14"><a href="#cb30-14" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">GEMINI_MODEL</span><span class="op">=</span><span class="st">&quot;gemini-3.5-flash&quot;</span></span>
+<span id="cb30-15"><a href="#cb30-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-16"><a href="#cb30-16" aria-hidden="true" tabindex="-1"></a><span class="co"># Other pipeline steps</span></span>
+<span id="cb30-17"><a href="#cb30-17" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">EMBEDDING_BACKEND</span><span class="op">=</span><span class="st">&quot;ollama&quot;</span>                <span class="co"># embedding provider (gemini | ollama | llamacpp); unset = auto-detect</span></span>
+<span id="cb30-18"><a href="#cb30-18" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">OLLAMA_EMBED_MODEL</span><span class="op">=</span><span class="st">&quot;qwen3-embedding:4b&quot;</span>   <span class="co"># embedding model per provider</span></span>
+<span id="cb30-19"><a href="#cb30-19" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">GEMINI_EMBED_MODEL</span><span class="op">=</span><span class="st">&quot;gemini-embedding-001&quot;</span></span>
+<span id="cb30-20"><a href="#cb30-20" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">GENIUS_API_KEY</span><span class="op">=</span><span class="st">&quot;...&quot;</span>                      <span class="co"># download-lyrics (otherwise AZLyrics scraping)</span></span>
+<span id="cb30-21"><a href="#cb30-21" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">SUNO_COOKIE</span><span class="op">=</span><span class="st">&quot;...&quot;</span>                         <span class="co"># generate-music / suno-gateway</span></span>
+<span id="cb30-22"><a href="#cb30-22" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">SUNO_API_URL</span><span class="op">=</span><span class="st">&quot;http://localhost:3000&quot;</span>      <span class="co"># Suno gateway URL</span></span>
+<span id="cb30-23"><a href="#cb30-23" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">YOUTUBE_CLIENT_SECRET</span><span class="op">=</span><span class="st">&quot;client_secret.json&quot;</span>   <span class="co"># upload-youtube (OAuth client secret)</span></span></code></pre></div>
 <p>The complete LLM variable list (<code>AGY_CLI_*</code>,
 <code>CODEX_*</code>, llama.cpp key, …) is in the <a
 href="https://github.com/fortalbrz/llmrouter#environment-variables">llmrouter
@@ -1088,98 +1214,106 @@ README</a>.</p>
 <p>See <a href="src/apexmusic/constants.py">apexmusic.constants</a> for
 default configuration values.</p>
 <h2 id="testing">Testing</h2>
-<div class="sourceCode" id="cb30"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest                          <span class="co"># all tests (coverage gate: 90 % on src/apexmusic/llm)</span></span>
-<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest tests/test_llm.py <span class="at">-v</span>     <span class="co"># one file</span></span>
-<span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-x</span>                       <span class="co"># stop at the first failure</span></span></code></pre></div>
+<div class="sourceCode" id="cb31"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest                          <span class="co"># all tests (coverage gate: 90 % on src/apexmusic/llm)</span></span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest tests/test_llm.py <span class="at">-v</span>     <span class="co"># one file</span></span>
+<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-x</span>                       <span class="co"># stop at the first failure</span></span></code></pre></div>
 <p>The LLM tests use fakes and never touch the network or your
 credentials; the provider backends themselves are tested in the <a
 href="https://github.com/fortalbrz/llmrouter">llmrouter</a> project.</p>
 <h2 id="usage-examples">Usage Examples</h2>
 <h3 id="generate-music-video-concept">Generate Music Video Concept</h3>
-<div class="sourceCode" id="cb31"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.processing.video <span class="im">import</span> MusicVideoGenerator</span>
-<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
-<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a>generator <span class="op">=</span> MusicVideoGenerator(llm_service<span class="op">=</span><span class="va">None</span>)</span>
-<span id="cb31-5"><a href="#cb31-5" aria-hidden="true" tabindex="-1"></a>generator.run(</span>
-<span id="cb31-6"><a href="#cb31-6" aria-hidden="true" tabindex="-1"></a>    clip_description<span class="op">=</span><span class="st">&quot;Dark synthwave journey through abandoned city&quot;</span>,</span>
-<span id="cb31-7"><a href="#cb31-7" aria-hidden="true" tabindex="-1"></a>    song_title<span class="op">=</span><span class="st">&quot;Neon Nights&quot;</span>,</span>
-<span id="cb31-8"><a href="#cb31-8" aria-hidden="true" tabindex="-1"></a>    lyrics<span class="op">=</span><span class="st">&quot;Your song lyrics...&quot;</span>,</span>
-<span id="cb31-9"><a href="#cb31-9" aria-hidden="true" tabindex="-1"></a>    duration<span class="op">=</span>timedelta(minutes<span class="op">=</span><span class="dv">3</span>, seconds<span class="op">=</span><span class="dv">30</span>),</span>
-<span id="cb31-10"><a href="#cb31-10" aria-hidden="true" tabindex="-1"></a>    language<span class="op">=</span><span class="st">&quot;english&quot;</span></span>
-<span id="cb31-11"><a href="#cb31-11" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
-<h3 id="chat-with-any-llm-provider">Chat with any LLM provider</h3>
 <div class="sourceCode" id="cb32"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.llm.chat <span class="im">import</span> create_llm</span>
-<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a>chat <span class="op">=</span> create_llm()                  <span class="co"># nothing set -&gt; the first available provider (see `apexmusic providers`)</span></span>
-<span id="cb32-4"><a href="#cb32-4" aria-hidden="true" tabindex="-1"></a><span class="co"># chat = create_llm(&quot;gemini&quot;)        # or choose one; create_llm(&quot;ollama&quot;, &quot;qwen3:8b&quot;) also picks the model</span></span>
-<span id="cb32-5"><a href="#cb32-5" aria-hidden="true" tabindex="-1"></a>chat.set_system_message(<span class="st">&quot;You are a music production expert&quot;</span>)</span>
-<span id="cb32-6"><a href="#cb32-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb32-7"><a href="#cb32-7" aria-hidden="true" tabindex="-1"></a><span class="cf">while</span> (user_input <span class="op">:=</span> <span class="bu">input</span>(<span class="st">&quot;You: &quot;</span>)).lower() <span class="op">!=</span> <span class="st">&quot;exit&quot;</span>:</span>
-<span id="cb32-8"><a href="#cb32-8" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f&quot;Assistant: </span><span class="sc">{</span>chat<span class="sc">.</span>chat(user_input)<span class="sc">}</span><span class="ch">\n</span><span class="ss">&quot;</span>)</span>
-<span id="cb32-9"><a href="#cb32-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb32-10"><a href="#cb32-10" aria-hidden="true" tabindex="-1"></a><span class="co"># streaming and async are built in:</span></span>
-<span id="cb32-11"><a href="#cb32-11" aria-hidden="true" tabindex="-1"></a><span class="co">#   for token in chat.chat_stream(&quot;...&quot;): ...        reply = await chat.achat(&quot;...&quot;)</span></span></code></pre></div>
-<h3 id="generate-images-from-text">Generate Images from Text</h3>
+class="sourceCode python"><code class="sourceCode python"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.processing.video <span class="im">import</span> MusicVideoGenerator</span>
+<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> datetime <span class="im">import</span> timedelta</span>
+<span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-4"><a href="#cb32-4" aria-hidden="true" tabindex="-1"></a>generator <span class="op">=</span> MusicVideoGenerator(llm_service<span class="op">=</span><span class="va">None</span>)</span>
+<span id="cb32-5"><a href="#cb32-5" aria-hidden="true" tabindex="-1"></a>generator.run(</span>
+<span id="cb32-6"><a href="#cb32-6" aria-hidden="true" tabindex="-1"></a>    clip_description<span class="op">=</span><span class="st">&quot;Dark synthwave journey through abandoned city&quot;</span>,</span>
+<span id="cb32-7"><a href="#cb32-7" aria-hidden="true" tabindex="-1"></a>    song_title<span class="op">=</span><span class="st">&quot;Neon Nights&quot;</span>,</span>
+<span id="cb32-8"><a href="#cb32-8" aria-hidden="true" tabindex="-1"></a>    lyrics<span class="op">=</span><span class="st">&quot;Your song lyrics...&quot;</span>,</span>
+<span id="cb32-9"><a href="#cb32-9" aria-hidden="true" tabindex="-1"></a>    duration<span class="op">=</span>timedelta(minutes<span class="op">=</span><span class="dv">3</span>, seconds<span class="op">=</span><span class="dv">30</span>),</span>
+<span id="cb32-10"><a href="#cb32-10" aria-hidden="true" tabindex="-1"></a>    language<span class="op">=</span><span class="st">&quot;english&quot;</span></span>
+<span id="cb32-11"><a href="#cb32-11" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
+<h3 id="chat-with-any-llm-provider">Chat with any LLM provider</h3>
 <div class="sourceCode" id="cb33"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.llm.image <span class="im">import</span> ImageGenerator</span>
+class="sourceCode python"><code class="sourceCode python"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.llm.chat <span class="im">import</span> create_llm</span>
 <span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a>generator <span class="op">=</span> ImageGenerator()</span>
-<span id="cb33-4"><a href="#cb33-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb33-5"><a href="#cb33-5" aria-hidden="true" tabindex="-1"></a>images <span class="op">=</span> generator.generate_from_prompt(</span>
-<span id="cb33-6"><a href="#cb33-6" aria-hidden="true" tabindex="-1"></a>    prompt<span class="op">=</span><span class="st">&quot;Dark cyberpunk music venue with holographic stage&quot;</span>,</span>
-<span id="cb33-7"><a href="#cb33-7" aria-hidden="true" tabindex="-1"></a>    negative_prompt<span class="op">=</span><span class="st">&quot;bright, colorful, daytime&quot;</span>,</span>
-<span id="cb33-8"><a href="#cb33-8" aria-hidden="true" tabindex="-1"></a>    num_inference_steps<span class="op">=</span><span class="dv">50</span>,</span>
-<span id="cb33-9"><a href="#cb33-9" aria-hidden="true" tabindex="-1"></a>    guidance_scale<span class="op">=</span><span class="fl">7.5</span></span>
-<span id="cb33-10"><a href="#cb33-10" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb33-11"><a href="#cb33-11" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb33-12"><a href="#cb33-12" aria-hidden="true" tabindex="-1"></a>images[<span class="dv">0</span>].save(<span class="st">&quot;music_venue.png&quot;</span>)</span></code></pre></div>
+<span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a>chat <span class="op">=</span> create_llm()                  <span class="co"># nothing set -&gt; the first available provider (see `apexmusic providers`)</span></span>
+<span id="cb33-4"><a href="#cb33-4" aria-hidden="true" tabindex="-1"></a><span class="co"># chat = create_llm(&quot;gemini&quot;)        # or choose one; create_llm(&quot;ollama&quot;, &quot;qwen3:8b&quot;) also picks the model</span></span>
+<span id="cb33-5"><a href="#cb33-5" aria-hidden="true" tabindex="-1"></a>chat.set_system_message(<span class="st">&quot;You are a music production expert&quot;</span>)</span>
+<span id="cb33-6"><a href="#cb33-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb33-7"><a href="#cb33-7" aria-hidden="true" tabindex="-1"></a><span class="cf">while</span> (user_input <span class="op">:=</span> <span class="bu">input</span>(<span class="st">&quot;You: &quot;</span>)).lower() <span class="op">!=</span> <span class="st">&quot;exit&quot;</span>:</span>
+<span id="cb33-8"><a href="#cb33-8" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f&quot;Assistant: </span><span class="sc">{</span>chat<span class="sc">.</span>chat(user_input)<span class="sc">}</span><span class="ch">\n</span><span class="ss">&quot;</span>)</span>
+<span id="cb33-9"><a href="#cb33-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb33-10"><a href="#cb33-10" aria-hidden="true" tabindex="-1"></a><span class="co"># streaming and async are built in:</span></span>
+<span id="cb33-11"><a href="#cb33-11" aria-hidden="true" tabindex="-1"></a><span class="co">#   for token in chat.chat_stream(&quot;...&quot;): ...        reply = await chat.achat(&quot;...&quot;)</span></span></code></pre></div>
+<h3 id="generate-images-from-text">Generate Images from Text</h3>
+<div class="sourceCode" id="cb34"><pre
+class="sourceCode python"><code class="sourceCode python"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.llm.image <span class="im">import</span> ImageGenerator</span>
+<span id="cb34-2"><a href="#cb34-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-3"><a href="#cb34-3" aria-hidden="true" tabindex="-1"></a>generator <span class="op">=</span> ImageGenerator()</span>
+<span id="cb34-4"><a href="#cb34-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-5"><a href="#cb34-5" aria-hidden="true" tabindex="-1"></a>images <span class="op">=</span> generator.generate_from_prompt(</span>
+<span id="cb34-6"><a href="#cb34-6" aria-hidden="true" tabindex="-1"></a>    prompt<span class="op">=</span><span class="st">&quot;Dark cyberpunk music venue with holographic stage&quot;</span>,</span>
+<span id="cb34-7"><a href="#cb34-7" aria-hidden="true" tabindex="-1"></a>    negative_prompt<span class="op">=</span><span class="st">&quot;bright, colorful, daytime&quot;</span>,</span>
+<span id="cb34-8"><a href="#cb34-8" aria-hidden="true" tabindex="-1"></a>    num_inference_steps<span class="op">=</span><span class="dv">50</span>,</span>
+<span id="cb34-9"><a href="#cb34-9" aria-hidden="true" tabindex="-1"></a>    guidance_scale<span class="op">=</span><span class="fl">7.5</span></span>
+<span id="cb34-10"><a href="#cb34-10" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb34-11"><a href="#cb34-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-12"><a href="#cb34-12" aria-hidden="true" tabindex="-1"></a>images[<span class="dv">0</span>].save(<span class="st">&quot;music_venue.png&quot;</span>)</span></code></pre></div>
 <h3 id="browser-automation-for-youtube">Browser Automation for
 YouTube</h3>
-<div class="sourceCode" id="cb34"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.processing.bots <span class="im">import</span> BrowserBot</span>
-<span id="cb34-2"><a href="#cb34-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb34-3"><a href="#cb34-3" aria-hidden="true" tabindex="-1"></a>bot <span class="op">=</span> BrowserBot(use_selenium<span class="op">=</span><span class="va">True</span>)</span>
-<span id="cb34-4"><a href="#cb34-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb34-5"><a href="#cb34-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Open 10 instances of a YouTube video for 2 minutes</span></span>
-<span id="cb34-6"><a href="#cb34-6" aria-hidden="true" tabindex="-1"></a>bot.open_browsers(</span>
-<span id="cb34-7"><a href="#cb34-7" aria-hidden="true" tabindex="-1"></a>    urls<span class="op">=</span><span class="st">&quot;https://www.youtube.com/watch?v=YOUR_VIDEO_ID&quot;</span>,</span>
-<span id="cb34-8"><a href="#cb34-8" aria-hidden="true" tabindex="-1"></a>    num_instances<span class="op">=</span><span class="dv">10</span>,</span>
-<span id="cb34-9"><a href="#cb34-9" aria-hidden="true" tabindex="-1"></a>    duration_seconds<span class="op">=</span><span class="dv">120</span></span>
-<span id="cb34-10"><a href="#cb34-10" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
+<div class="sourceCode" id="cb35"><pre
+class="sourceCode python"><code class="sourceCode python"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> apexmusic.processing.bots <span class="im">import</span> BrowserBot</span>
+<span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a>bot <span class="op">=</span> BrowserBot(use_selenium<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb35-4"><a href="#cb35-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb35-5"><a href="#cb35-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Open 10 instances of a YouTube video for 2 minutes</span></span>
+<span id="cb35-6"><a href="#cb35-6" aria-hidden="true" tabindex="-1"></a>bot.open_browsers(</span>
+<span id="cb35-7"><a href="#cb35-7" aria-hidden="true" tabindex="-1"></a>    urls<span class="op">=</span><span class="st">&quot;https://www.youtube.com/watch?v=YOUR_VIDEO_ID&quot;</span>,</span>
+<span id="cb35-8"><a href="#cb35-8" aria-hidden="true" tabindex="-1"></a>    num_instances<span class="op">=</span><span class="dv">10</span>,</span>
+<span id="cb35-9"><a href="#cb35-9" aria-hidden="true" tabindex="-1"></a>    duration_seconds<span class="op">=</span><span class="dv">120</span></span>
+<span id="cb35-10"><a href="#cb35-10" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
 <h2 id="development">Development</h2>
 <p>Quality tooling is configured in <a
 href="ruff.toml"><code>ruff.toml</code></a> and <a
 href="pyproject.toml"><code>pyproject.toml</code></a>; the contributor
 rules are in <a href="AGENTS.md">AGENTS.md</a>. When CI fails, fix in
 this order:</p>
-<div class="sourceCode" id="cb35"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ruff format .</span>
-<span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ruff check . <span class="at">--fix</span></span>
-<span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pyrefly check</span>
-<span id="cb35-4"><a href="#cb35-4" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-x</span></span></code></pre></div>
-<h3 id="building">Building</h3>
 <div class="sourceCode" id="cb36"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> build                        <span class="co"># sdist + wheel in dist/</span></span>
-<span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a><span class="ex">batches\build.bat</span>               <span class="co"># Windows: builds, reinstalls and regenerates docs/index.html with Pandoc</span></span></code></pre></div>
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ruff format .</span>
+<span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ruff check . <span class="at">--fix</span></span>
+<span id="cb36-3"><a href="#cb36-3" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pyrefly check</span>
+<span id="cb36-4"><a href="#cb36-4" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-x</span></span></code></pre></div>
+<h3 id="building">Building</h3>
+<div class="sourceCode" id="cb37"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> build                        <span class="co"># sdist + wheel in dist/</span></span>
+<span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a><span class="ex">batches\build.bat</span>               <span class="co"># Windows: builds, reinstalls and regenerates docs/index.html with Pandoc</span></span></code></pre></div>
 <p><code>docs/index.html</code> is generated from this README by
 <code>batches\build.bat</code>
 (<code>pandoc README.md … -o docs/index.html</code>).</p>
 <h2 id="author">Author</h2>
 <ul>
-<li><strong>Jorge Albuquerque</strong></li>
-<li>Email: sonoriabr@gmail.com</li>
+<li><strong><a href="mailto:quantamentalguy@gmail.com">Jorge
+Albuquerque</a></strong>, Ph.D. [<a
+href="https://www.linkedin.com/in/jorgealbuquerque">LinkedIn</a>] [<a
+href="https://x.com/quantamentalguy">X</a>]</li>
 <li>GitHub: <a
 href="https://github.com/fortalbrz/apexmusicmachine">fortalbrz/apexmusicmachine</a></li>
 <li>Companion project: <a
-href="https://github.com/fortalbrz/llmrouter">fortalbrz/llmrouter</a> –
-the LLM layer, reusable in other projects</li>
+href="https://github.com/fortalbrz/llmrouter">fortalbrz/llmrouter</a>
+(the LLM layer, reusable in other projects)</li>
+<li>Also, check out the <a
+href="https://github.com/fortalbrz/ollama2cpp">ollama2cpp</a> project
+for a simple and optimized migration from the local LLM server <a
+href="https://ollama.com/">ollama</a> to <a
+href="https://llama-cpp.com/">llama-cpp</a> (increase your local token
+generation rate by tunning algorithm).</li>
 </ul>
 <h2 id="license">License</h2>
-<p>MIT – see <a href="LICENSE"><code>LICENSE</code></a>. Copyright (c)
-2026 Jorge Albuquerque. The companion project <a
+<p><a href="LICENSE"><code>MIT</code></a>.</p>
+<p>The companion project <a
 href="https://github.com/fortalbrz/llmrouter">llmrouter</a> is
 MIT-licensed too.</p>
 <h2 id="support">Support</h2>
@@ -1200,8 +1334,20 @@ set</li>
 default to <code>ollama</code> / <code>claude</code>; global
 <code>--provider</code> / <code>--model</code> also apply to
 <code>lyrics</code> and <code>infer-lyrics</code></li>
-<li>New <code>apexmusic providers</code> command;
+<li>Lyric embeddings now go through llmrouter as well
+(<code>gemini</code>, <code>ollama</code> or <code>llamacpp</code>,
+auto-detected when not set): new <code>--embedding-provider</code> /
+<code>--embedding-model</code> options, one ChromaDB collection per
+embedding space (an existing Ollama <code>qwen3-embedding:4b</code>
+index is reused), and a test that forbids direct model-SDK imports
+anywhere in <code>src/</code></li>
+<li>The <code>pipeline</code> lyric step now honours the global
+<code>--provider</code> / <code>--model</code></li>
+<li>New <code>apexmusic providers</code> command
+(<code>--embeddings</code> for the embedding providers);
 <code>apexmusic test</code> reports provider availability</li>
+<li>Removed the direct <code>ollama</code> dependency (it is only used
+through llmrouter)</li>
 <li>Fixed a stray space in the default Ollama model name</li>
 </ul>
 <h3 id="version-0.1.0-alpha">Version 0.1.0 (Alpha)</h3>

@@ -118,7 +118,7 @@ class TestCreateAppEmbedder:
             assert create_app_embedder().provider is Provider.OLLAMA
 
     def test_probing_checks_the_application_model(self):
-        """The auto-detection probe must test the model Apex really uses (qwen3-embedding:4b), not the library default."""
+        """The auto-detection probe must test the model Apex really uses (qwen3-embedding:4b), not the default."""
         seen = []
 
         def fake_check(cls, model=None):
@@ -239,7 +239,7 @@ class TestInferenceEngine:
         db = str(tmp_path / "db")
         legacy = chromadb.PersistentClient(path=db).get_or_create_collection(
             name="lyrics",
-            embedding_function=OllamaEmbeddingFunction(
+            embedding_function=OllamaEmbeddingFunction(  # type: ignore[arg-type]
                 url="http://localhost:11434/api/embeddings", model_name=DEFAULT_OLLAMA_EMBEDDING
             ),
             metadata={"hnsw:space": "cosine"},

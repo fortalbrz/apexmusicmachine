@@ -36,6 +36,7 @@ Application code must **never** instantiate a provider class or branch on a prov
 
 | Rule | Detail |
 |---|---|
+| Embeddings | `apexmusic.llm.embeddings.create_app_embedder` (llmrouter): `--embedding-provider` → `EMBEDDING_BACKEND` → `LLMROUTER_EMBEDDING_PROVIDER` → auto-detect over `gemini`/`ollama`/`llamacpp`; vectors of different models never share a ChromaDB collection |
 | Provider precedence | explicit (`--provider` / `--backend`) → `LLM_BACKEND` → `LLMROUTER_PROVIDER` → **auto-detect** (only when nothing is set) |
 | Auto-detect order | `claude-agent-token` → `claude-agent-login` → `claude` (API key) → `gemini` → `antigravity` (`agy`) → `codex` → `ollama` → `llamacpp` |
 | Model precedence | explicit model → provider env var (`CLAUDE_MODEL`, `OLLAMA_MODEL`, ...) → `APEX_DEFAULT_MODELS` → provider default |
