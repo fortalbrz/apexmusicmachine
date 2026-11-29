@@ -10,7 +10,7 @@ import pytest
 import requests
 
 from apexmusic.constants import DEFAULT_CLAUDE_MODEL, DEFAULT_OLLAMA_MODEL
-from apexmusic.llm.chat import ClaudeChat, OllamaChat
+from apexmusic.llm.chat import ClaudeChat, LLMError, OllamaChat
 
 
 class TestAbstractChat:
@@ -150,9 +150,9 @@ class TestOllamaChat:
         chat.client = Mock()
         chat.client.chat.side_effect = Exception("Network error")
 
-        result = list(chat.chat_stream("test"))
-        assert len(result) > 0
-        assert "Error communicating with Ollama" in result[0]
+        with pytest.raises(LLMError, match="Error communicating with Ollama"):
+            list(chat.chat_stream("test"))
+        assert chat.conversation_history == []
 
 
 class TestClaudeChat:
@@ -267,9 +267,35 @@ class TestClaudeChat:
         """Test chat stream when request raises RequestException."""
         mock_post.side_effect = requests.exceptions.RequestException("Network error")
         chat = ClaudeChat()
-        result = list(chat.chat_stream("test"))
-        assert len(result) > 0
-        assert "Error communicating with Claude API" in result[0]
+        with pytest.raises(LLMError, match="Error communicating with Claude API"):
+            list(chat.chat_stream("test"))
+        assert chat.conversation_history == []
+
+    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
+    @patch("requests.post")
+    def test_chat_stream_http_error_includes_api_message(self, mock_post):
+        """The API's error message (e.g. low credit balance) must reach the caller."""
+        response = requests.models.Response()
+        response.status_code = 400
+        response._content = (
+            b'{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low"}}'
+        )
+        mock_post.return_value = response
+        chat = ClaudeChat()
+        with pytest.raises(LLMError, match="credit balance is too low"):
+            chat.chat("test")
+
+    @patch.dict("os.environ", {"CLAUDE_TOKEN": "test-key"})
+    @patch("requests.post")
+    def test_chat_stream_http_error_non_json_body(self, mock_post):
+        """A non-JSON error body falls back to the raw response text."""
+        response = requests.models.Response()
+        response.status_code = 502
+        response._content = b"Bad Gateway"
+        mock_post.return_value = response
+        chat = ClaudeChat()
+        with pytest.raises(LLMError, match="Bad Gateway"):
+            chat.chat("test")
 
 
 class TestOllamaChatBaseUrl:

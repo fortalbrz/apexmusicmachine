@@ -32,6 +32,13 @@ from apexmusic.constants import DEFAULT_CLAUDE_MODEL, DEFAULT_OLLAMA_MODEL, DEFA
 warnings.filterwarnings("ignore")
 
 
+class LLMError(RuntimeError):
+    """Raised when a chat backend fails to produce a response.
+
+    Callers can rely on this instead of mistaking an error message for model output.
+    """
+
+
 class AbstractChat(ABC):
     """Abstract base class for chat interfaces.
 
@@ -187,8 +194,8 @@ class OllamaChat(AbstractChat):
                     yield token
 
         except Exception as e:
-            yield f"\nError communicating with Ollama: {e!s}"
-            return
+            self.conversation_history.pop()
+            raise LLMError(f"Error communicating with Ollama: {e!s}") from e
 
         # Add assistant response to history
         self.conversation_history.append({"role": "assistant", "content": full_response})
@@ -258,6 +265,28 @@ class ClaudeChat(AbstractChat):
         except json.JSONDecodeError:
             pass
         return ""
+
+    @staticmethod
+    def _error_detail(error: requests.exceptions.RequestException) -> str:
+        """Describe a request failure, including the API's own error message.
+
+        ``raise_for_status`` drops the response body, which is where Anthropic
+        explains the failure (e.g. low credit balance, invalid model).
+
+        Args:
+            error: The exception raised by ``requests``.
+
+        Returns:
+            str: ``str(error)`` followed by the API error message when available.
+        """
+        response = getattr(error, "response", None)
+        if response is None:
+            return str(error)
+        try:
+            message = response.json()["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            message = (response.text or "").strip()
+        return f"{error!s} - {message}" if message else str(error)
 
     def _verify_connection(self) -> bool:
         """Verify connection to Claude API.
@@ -330,8 +359,8 @@ class ClaudeChat(AbstractChat):
                     yield token
 
         except requests.exceptions.RequestException as e:
-            yield f"\nError communicating with Claude API: {e!s}"
-            return
+            self.conversation_history.pop()
+            raise LLMError(f"Error communicating with Claude API: {self._error_detail(e)}") from e
 
         # Add assistant response to history
         self.conversation_history.append({"role": "assistant", "content": full_response})

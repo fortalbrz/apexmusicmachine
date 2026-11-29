@@ -24,14 +24,47 @@ def _mock_chat(response: str = "mocked response") -> MagicMock:
 
 class TestConstructor(unittest.TestCase):
     def test_defaults(self):
-        svc = LyricsTranslationService()
+        with patch.dict(os.environ, {}, clear=True):
+            svc = LyricsTranslationService()
         self.assertEqual(svc._backend, "ollama")
-        self.assertEqual(svc._model, DEFAULT_OLLAMA_MODEL)
+        self.assertIsNone(svc._model)
         self.assertEqual(svc.languages, ["es", "pt-BR", "de"])
 
     def test_claude_backend_defaults_to_default_claude_model(self):
         svc = LyricsTranslationService(backend="claude")
-        self.assertEqual(svc._model, DEFAULT_CLAUDE_MODEL)
+        with (
+            patch.dict(os.environ, {"CLAUDE_TOKEN": "k"}, clear=True),
+            patch("apexmusic.processing.translation.ClaudeChat") as mock_claude,
+        ):
+            svc._create_chat()
+        mock_claude.assert_called_once_with(model=DEFAULT_CLAUDE_MODEL)
+
+    def test_ollama_model_resolves_default_when_env_unset(self):
+        svc = LyricsTranslationService(backend="ollama")
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch("apexmusic.processing.translation.OllamaChat") as mock_ollama,
+        ):
+            svc._create_chat()
+        mock_ollama.assert_called_once_with(model=DEFAULT_OLLAMA_MODEL)
+
+    def test_ollama_model_honours_env(self):
+        svc = LyricsTranslationService(backend="ollama")
+        with (
+            patch.dict(os.environ, {"OLLAMA_MODEL": "my-model"}, clear=True),
+            patch("apexmusic.processing.translation.OllamaChat") as mock_ollama,
+        ):
+            svc._create_chat()
+        mock_ollama.assert_called_once_with(model="my-model")
+
+    def test_explicit_model_beats_env(self):
+        svc = LyricsTranslationService(backend="ollama", model="explicit")
+        with (
+            patch.dict(os.environ, {"OLLAMA_MODEL": "my-model"}, clear=True),
+            patch("apexmusic.processing.translation.OllamaChat") as mock_ollama,
+        ):
+            svc._create_chat()
+        mock_ollama.assert_called_once_with(model="explicit")
 
     def test_custom_languages(self):
         svc = LyricsTranslationService(languages=["fr", "ja"])
@@ -188,13 +221,16 @@ class TestTranslateOne(unittest.TestCase):
         broken.chat.side_effect = RuntimeError("timeout")
         with patch.object(svc, "_create_chat", return_value=broken):
             result = svc._translate_one("T", SAMPLE_LYRICS, "a", "b", "de")
-        self.assertEqual(result, {
-            "language": "de",
-            "title": "",
-            "lyrics": "",
-            "analysis": "",
-            "brief": "",
-        })
+        self.assertEqual(
+            result,
+            {
+                "language": "de",
+                "title": "",
+                "lyrics": "",
+                "analysis": "",
+                "brief": "",
+            },
+        )
 
     def test_fresh_chat_per_call(self):
         svc = LyricsTranslationService(backend="ollama")
