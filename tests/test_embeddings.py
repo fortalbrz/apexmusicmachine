@@ -1,4 +1,4 @@
-"""Embeddings go through llmrouter: application layer, inference engine, CLI wiring, and the "no direct SDK" guard."""
+"""Embeddings go through pyllmrouter: application layer, inference engine, CLI wiring, and the "no direct SDK" guard."""
 
 import ast
 import json
@@ -8,9 +8,9 @@ from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
 import pytest
-from llmrouter import BaseEmbedder, LLMError, Provider, ProviderStatus, detect_embedding_provider
-from llmrouter.errors import ProviderUnavailableError
-from llmrouter.providers import GeminiEmbedder, OllamaEmbedder
+from pyllmrouter import BaseEmbedder, LLMError, Provider, ProviderStatus, detect_embedding_provider
+from pyllmrouter.errors import ProviderUnavailableError
+from pyllmrouter.providers import GeminiEmbedder, OllamaEmbedder
 from typer.testing import CliRunner
 
 from apexmusic import __main__ as cli
@@ -107,14 +107,14 @@ class TestCreateAppEmbedder:
             create_app_embedder(name)
 
     def test_auto_detection_runs_only_when_nothing_is_set(self):
-        with patch("llmrouter.registry.probe_embedder", side_effect=AssertionError("must not probe")):
+        with patch("pyllmrouter.registry.probe_embedder", side_effect=AssertionError("must not probe")):
             create_app_embedder("ollama")
         statuses = {
             Provider.GEMINI: ProviderStatus(Provider.GEMINI, False, "no key"),
             Provider.OLLAMA: ProviderStatus(Provider.OLLAMA, True, "ok"),
             Provider.LLAMACPP: ProviderStatus(Provider.LLAMACPP, True, "ok"),
         }
-        with patch("llmrouter.registry.probe_embedder", lambda p, *_a, **_k: statuses[p]):
+        with patch("pyllmrouter.registry.probe_embedder", lambda p, *_a, **_k: statuses[p]):
             assert create_app_embedder().provider is Provider.OLLAMA
 
     def test_probing_checks_the_application_model(self):
@@ -368,8 +368,8 @@ class TestProvidersCommandShowsEmbeddings:
     def test_text_output_has_both_tables(self):
         chat, embed = self._statuses()
         with (
-            patch("llmrouter.probe_providers", return_value=chat),
-            patch("llmrouter.probe_embedders", return_value=embed),
+            patch("pyllmrouter.probe_providers", return_value=chat),
+            patch("pyllmrouter.probe_embedders", return_value=embed),
         ):
             result = CliRunner().invoke(cli.app, ["providers"])
         assert result.exit_code == 0
@@ -380,8 +380,8 @@ class TestProvidersCommandShowsEmbeddings:
     def test_embeddings_only_json(self):
         chat, embed = self._statuses()
         with (
-            patch("llmrouter.probe_providers", return_value=chat),
-            patch("llmrouter.probe_embedders", return_value=embed),
+            patch("pyllmrouter.probe_providers", return_value=chat),
+            patch("pyllmrouter.probe_embedders", return_value=embed),
         ):
             result = CliRunner().invoke(cli.app, ["providers", "--embeddings", "--json"])
         assert result.exit_code == 0
@@ -391,8 +391,8 @@ class TestProvidersCommandShowsEmbeddings:
         embed_none = [ProviderStatus(Provider.OLLAMA, False, "down")]
         chat_ok = [ProviderStatus(Provider.ANTHROPIC, True, "key set")]
         with (
-            patch("llmrouter.probe_providers", return_value=chat_ok),
-            patch("llmrouter.probe_embedders", return_value=embed_none),
+            patch("pyllmrouter.probe_providers", return_value=chat_ok),
+            patch("pyllmrouter.probe_embedders", return_value=embed_none),
         ):
             assert CliRunner().invoke(cli.app, ["providers"]).exit_code == 0  # chat available
             assert CliRunner().invoke(cli.app, ["providers", "--embeddings"]).exit_code == 1
@@ -400,8 +400,8 @@ class TestProvidersCommandShowsEmbeddings:
     def test_the_system_test_reports_the_embedding_providers(self, caplog):
         _chat, embed = self._statuses()
         with (
-            patch("llmrouter.probe_providers", return_value=[ProviderStatus(Provider.ANTHROPIC, True, "k")]),
-            patch("llmrouter.probe_embedders", return_value=embed),
+            patch("pyllmrouter.probe_providers", return_value=[ProviderStatus(Provider.ANTHROPIC, True, "k")]),
+            patch("pyllmrouter.probe_embedders", return_value=embed),
             caplog.at_level("INFO"),
         ):
             assert cli._handle_test() == 0
@@ -410,15 +410,15 @@ class TestProvidersCommandShowsEmbeddings:
     def test_the_system_test_flags_missing_embeddings(self, caplog):
         none = [ProviderStatus(Provider.OLLAMA, False, "down")]
         with (
-            patch("llmrouter.probe_providers", return_value=[ProviderStatus(Provider.ANTHROPIC, True, "k")]),
-            patch("llmrouter.probe_embedders", return_value=none),
+            patch("pyllmrouter.probe_providers", return_value=[ProviderStatus(Provider.ANTHROPIC, True, "k")]),
+            patch("pyllmrouter.probe_embedders", return_value=none),
             caplog.at_level("INFO"),
         ):
             cli._handle_test()
         assert "No embedding provider available" in caplog.text
 
 
-# ----------------------------------------------------------------- guard: ALL model access goes through llmrouter
+# ----------------------------------------------------------------- guard: ALL model access goes through pyllmrouter
 SRC = Path(__file__).resolve().parent.parent / "src" / "apexmusic"
 FORBIDDEN_IMPORTS = (
     "ollama",
@@ -443,7 +443,7 @@ def _python_files():
     return sorted(p for p in SRC.rglob("*.py") if "egg-info" not in str(p))
 
 
-class TestAllLlmAccessGoesThroughLlmrouter:
+class TestAllLlmAccessGoesThroughpyllmrouter:
     @pytest.mark.parametrize("path", _python_files(), ids=lambda p: str(p.relative_to(SRC)))
     def test_no_direct_model_sdk_imports(self, path):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -454,23 +454,23 @@ class TestAllLlmAccessGoesThroughLlmrouter:
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imported += [node.module] + [f"{node.module}.{alias.name}" for alias in node.names]
         bad = [m for m in imported if any(m == f or m.startswith(f + ".") for f in FORBIDDEN_IMPORTS)]
-        assert not bad, f"{path.name} imports a model SDK directly ({bad}); use llmrouter"
+        assert not bad, f"{path.name} imports a model SDK directly ({bad}); use pyllmrouter"
 
     @pytest.mark.parametrize("path", _python_files(), ids=lambda p: str(p.relative_to(SRC)))
     def test_no_hardcoded_model_endpoints(self, path):
         text = path.read_text(encoding="utf-8")
         bad = [e for e in FORBIDDEN_ENDPOINTS if e in text]
-        assert not bad, f"{path.name} hard-codes a model endpoint ({bad}); use llmrouter"
+        assert not bad, f"{path.name} hard-codes a model endpoint ({bad}); use pyllmrouter"
 
     def test_the_guard_actually_sees_the_source_tree(self):
         names = {p.name for p in _python_files()}
         assert {"chat.py", "embeddings.py", "inference.py", "translation.py", "video.py", "__main__.py"} <= names
 
-    def test_the_llm_modules_depend_on_llmrouter(self):
+    def test_the_llm_modules_depend_on_pyllmrouter(self):
         for name in ("llm/chat.py", "llm/embeddings.py"):
-            assert "from llmrouter import" in (SRC / name).read_text(encoding="utf-8"), name
+            assert "from pyllmrouter import" in (SRC / name).read_text(encoding="utf-8"), name
 
     def test_pyproject_has_no_direct_ollama_dependency(self):
         pyproject = (SRC.parent.parent / "pyproject.toml").read_text(encoding="utf-8")
-        assert "llmrouter[all]" in pyproject
+        assert "pyllmrouter[all]" in pyproject
         assert not re.search(r'^\s*"ollama[>=<~ ]', pyproject, flags=re.MULTILINE)

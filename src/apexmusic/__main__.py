@@ -48,11 +48,16 @@ class _State:
 _state = _State()
 
 _INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-_WINDOWS_RESERVED_NAMES = frozenset({
-    "CON", "PRN", "AUX", "NUL",
-    *(f"COM{i}" for i in range(1, 10)),
-    *(f"LPT{i}" for i in range(1, 10)),
-})
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+    }
+)
 
 
 def _safe_filename(title: str | None, default: str = "sample", max_length: int = 100) -> str:
@@ -85,7 +90,7 @@ app = typer.Typer(
     no_args_is_help=True,
     invoke_without_command=True,
     add_completion=True,
-    rich_markup_mode="rich"
+    rich_markup_mode="rich",
 )
 
 
@@ -116,11 +121,12 @@ def _configure(
     embedding_model: Annotated[
         str, typer.Option("--embedding-model", help="Embedding model (default: provider default)")
     ] = "",
-    version: Annotated[bool, typer.Option("--version", help="Show version")] = False
+    version: Annotated[bool, typer.Option("--version", help="Show version")] = False,
 ) -> None:
     """Apex Music Machine — AI Music with Soul."""
     if version:
         from apexmusic import __version__
+
         typer.echo(f"apexmusic {__version__}")
         raise typer.Exit(code=0)
 
@@ -329,7 +335,7 @@ def _handle_providers(as_json: bool = False, embeddings: bool = False) -> int:
     Returns:
         Exit code (0 when at least one provider of the shown kind is available, 1 otherwise).
     """
-    from llmrouter import probe_embedders, probe_providers
+    from pyllmrouter import probe_embedders, probe_providers
 
     chat = [] if embeddings else probe_providers()
     embed = probe_embedders()
@@ -477,7 +483,7 @@ def _handle_test(verbose: bool = False) -> int:
         logger.exception("GPU verification failed")
 
     try:
-        from llmrouter import probe_providers
+        from pyllmrouter import probe_providers
 
         statuses = probe_providers()
         for status in statuses:
@@ -486,7 +492,7 @@ def _handle_test(verbose: bool = False) -> int:
             )
         if not any(status.available for status in statuses):
             logger.error("No LLM provider available — run: apexmusic providers")
-        from llmrouter import probe_embedders
+        from pyllmrouter import probe_embedders
 
         embedders = probe_embedders()
         for status in embedders:
@@ -782,8 +788,7 @@ def _handle_upload_youtube(
     return 0
 
 
-def _handle_cartoonize(input_path: str, output_path: str,
-    optical_flow: bool = True):
+def _handle_cartoonize(input_path: str, output_path: str, optical_flow: bool = True):
     """Convets a video to a cartoon.
 
     Args:
@@ -797,9 +802,7 @@ def _handle_cartoonize(input_path: str, output_path: str,
     from apexmusic.processing.cartoonizer import CartoonizerPipeline, PipelineConfig
 
     typer.echo(f"Cartoonizing '{input_path}'…")
-    config = PipelineConfig(input_path=input_path,
-                            output_path=output_path,
-                            use_temporal_stabilization=optical_flow)
+    config = PipelineConfig(input_path=input_path, output_path=output_path, use_temporal_stabilization=optical_flow)
     CartoonizerPipeline(config).execute()
     typer.echo(f"Finished '{output_path}'…")
     return 0
@@ -935,10 +938,12 @@ def _handle_pipeline(
 # Typer commands
 # ---------------------------------------------------------------------------
 
+
 @app.command("ver")
 def version_cmd() -> None:
     """Show version."""
     from apexmusic import __version__
+
     typer.echo(f"apexmusic {__version__}")
     raise typer.Exit(code=0)
 
@@ -1074,8 +1079,9 @@ def new_lyrics_cmd(
         str | None, typer.Option("--model", help="Model override (model ID of the selected provider)")
     ] = None,
     reindex: Annotated[bool, typer.Option("--reindex", help="Force re-index all lyrics")] = False,
-    output: Annotated[str, typer.Option("--output", "-o",
-        help="Directory to save the generated lyrics package (<title>.json) in")] = "",
+    output: Annotated[
+        str, typer.Option("--output", "-o", help="Directory to save the generated lyrics package (<title>.json) in")
+    ] = "",
     backend: Annotated[
         str | None,
         typer.Option("--backend", "-b", help="LLM provider (same names as --provider); not set = auto-detect"),

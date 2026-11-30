@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Chat interface for language models — a thin layer over the ``llmrouter`` package.
+"""Chat interface for language models — a thin layer over the ``pyllmrouter`` package.
 
 _ __ ____  _   _ ___ _  ___
 | '_ ` _  || | | / __| |/ __|
@@ -8,7 +8,7 @@ _ __ ____  _   _ ___ _  ___
 
 Apex Music Machine package
 
-All provider logic lives in `llmrouter <https://github.com/fortalbrz/llmrouter>`_, which offers
+All provider logic lives in `pyllmrouter <https://github.com/fortalbrz/pyllmrouter>`_, which offers
 eight interchangeable backends (priority order used for auto-detection):
 
 1. ``claude-agent-token`` — Claude Agent SDK with ``CLAUDE_CODE_OAUTH_TOKEN``
@@ -32,7 +32,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from llmrouter import BaseChat as AbstractChat, LLMError, Provider, create_chat
+from pyllmrouter import BaseChat as AbstractChat, LLMError, Provider, create_chat
 
 from apexmusic.constants import DEFAULT_CLAUDE_MODEL, DEFAULT_OLLAMA_MODEL
 

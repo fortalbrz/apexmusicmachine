@@ -16,6 +16,7 @@ help:
 	@echo "  make build         Build source and wheel distributions"
 	@echo "  make dist          Create distribution packages (alias for build)"
 	@echo "  make clean         Remove build artifacts and cache"
+	@echo "  publish            Publish to PyPI"
 	@echo ""
 	@echo "Convenience:"
 	@echo "  make all           Run format, lint, type-check, test, and build"
@@ -56,6 +57,9 @@ clean:
 	find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
 	find . -type f -name "*.pyc" -delete
 	find . -type f -name "*.pyo" -delete
+
+publish: build ## Publish to PyPI using the UV_PUBLISH_TOKEN environment variable
+	uv publish
 
 all: format lint type-check test build
 	@echo ""

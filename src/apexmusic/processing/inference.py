@@ -1,8 +1,8 @@
-"""RAG-based lyric inference using ChromaDB + ``llmrouter`` for both the embeddings and the LLM.
+"""RAG-based lyric inference using ChromaDB + ``pyllmrouter`` for both the embeddings and the LLM.
 
 Index the downloaded markdown lyrics once, then call ``generate()`` to
 produce new lyrics about any theme in the same style. Every model call goes through
-``llmrouter``: embeddings via :func:`apexmusic.llm.embeddings.create_app_embedder`, text generation via
+``pyllmrouter``: embeddings via :func:`apexmusic.llm.embeddings.create_app_embedder`, text generation via
 :func:`apexmusic.llm.chat.create_llm`.
 """
 
@@ -20,9 +20,9 @@ class LyricInferenceEngine:
 
     Indexes ``.md`` lyric files into a persistent ChromaDB collection,
     retrieves the most relevant chunks for a given topic, and asks an LLM
-    (any ``llmrouter`` provider) to write new lyrics in the same style.
+    (any ``pyllmrouter`` provider) to write new lyrics in the same style.
 
-    The vectors are computed by an ``llmrouter`` embedder (``gemini``, ``ollama`` or ``llamacpp``) and handed to
+    The vectors are computed by an ``pyllmrouter`` embedder (``gemini``, ``ollama`` or ``llamacpp``) and handed to
     ChromaDB explicitly. Each embedding space (provider + model) gets its **own collection**, so switching the
     embedding provider/model never mixes incompatible vectors: the new space is simply indexed on first use.
 
@@ -116,7 +116,7 @@ class LyricInferenceEngine:
                 to the application default.
             n_results: Number of context chunks to retrieve.
             backend: LLM provider (``"claude"``, ``"gemini"``, ``"ollama"``, ``"llamacpp"``, ...; see
-                ``llmrouter``). Falls back to ``LLM_BACKEND`` / ``LLMROUTER_PROVIDER``, then to
+                ``pyllmrouter``). Falls back to ``LLM_BACKEND`` / ``LLMROUTER_PROVIDER``, then to
                 auto-detection of the first available provider.
 
         Returns:
@@ -187,7 +187,7 @@ class LyricInferenceEngine:
     def _make_collection(self):  # type: ignore[return]
         """Create or open the ChromaDB collection of this embedder's vector space.
 
-        ChromaDB gets no embedding function: vectors are always supplied explicitly (computed by ``llmrouter``),
+        ChromaDB gets no embedding function: vectors are always supplied explicitly (computed by ``pyllmrouter``),
         so a collection can never be queried with vectors from another model.
         """
         import chromadb

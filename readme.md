@@ -2,7 +2,7 @@
 
 **An AI music studio in a command line:** study a band's lyrics, write new songs in that style, turn them into music,
 plan and render a music video, and publish it – with *any* LLM you happen to have (Claude, Gemini, Codex, Ollama,
-llama.cpp…) through [**llmrouter**](https://github.com/fortalbrz/llmrouter) (no paid API key required, just regular OAUTH sign-in).
+llama.cpp…) through [**pyllmrouter**](https://github.com/fortalbrz/pyllmrouter) (no paid API key required, just regular OAUTH sign-in).
 
 
 ![apex music machone](docs/img/logo.jpg)
@@ -13,9 +13,9 @@ Apex Music Machine is a Python package and CLI (`apexmusic`) that automates the 
 brand. Every step is a stand-alone command, and one command (`pipeline`) runs them all:
 
 ```text
- Genius / AZLyrics ─► download-lyrics ─► lyrics/*.md ─► ChromaDB  (embeddings via llmrouter: gemini | ollama | llamacpp)
+ Genius / AZLyrics ─► download-lyrics ─► lyrics/*.md ─► ChromaDB  (embeddings via pyllmrouter: gemini | ollama | llamacpp)
                                                            │
-   topic ─► infer-lyrics / lyrics ◄── retrieves similar passages, writes NEW lyrics with any LLM provider (llmrouter)
+   topic ─► infer-lyrics / lyrics ◄── retrieves similar passages, writes NEW lyrics with any LLM provider (pyllmrouter)
                  │                    (+ title, critic analysis, social post, translations)
                  ▼
    generate-music  (Suno gateway in Docker) ─► MP3
@@ -43,17 +43,22 @@ brand. Every step is a stand-alone command, and one command (`pipeline`) runs th
 
 ### Prerequisites
 - **Python 3.10+** and [`uv`](https://docs.astral.sh/uv/) (recommended) or `pip`
-- **At least one LLM provider** (see [LLM providers](#llm-providers-llmrouter)): a Claude login/token/API key, a Gemini key,
+- **At least one LLM provider** (see [LLM providers](#llm-providers-pyllmrouter)): a Claude login/token/API key, a Gemini key,
   an Antigravity (`agy`) or ChatGPT/Codex sign-in, a local Ollama, or a llama.cpp server
 - **An embedding provider** if you use the lyric RAG commands: **Gemini** (`GEMINI_API_KEY`), **Ollama** (with an
   embedding model, e.g. `ollama pull qwen3-embedding:4b`) or a **llama.cpp** server started with `--embeddings`. Embeddings go through
-  llmrouter just like chat, so they are auto-detected too (Claude, Codex and Antigravity have no embeddings API)
+  pyllmrouter just like chat, so they are auto-detected too (Claude, Codex and Antigravity have no embeddings API)
 - An **NVIDIA GPU + CUDA** for image generation and the `cartoon` command; **FFmpeg/FFprobe** (with NVENC for `cartoon`)
 - Optional: **Docker** (Suno gateway), a **Genius API key**, a Google **OAuth client secret** (YouTube)
 
 ### Setup
 
-1. Install the package (this also installs [`llmrouter`](https://github.com/fortalbrz/llmrouter) from GitHub with all of its provider SDKs):
+
+```bash
+pip install apexmusic
+```
+
+1. Install the package (this also installs [`pyllmrouter`](https://github.com/fortalbrz/pyllmrouter) with all of its provider SDKs):
 ```bash
 uv sync                      # or: pip install -e .
 uv sync --extra dev          # development tools: pytest, ruff, pyrefly
@@ -66,7 +71,7 @@ ollama pull qwen3:8b && ollama pull qwen3-embedding:4b && ollama serve
 # cloud: Claude API key / Gemini API key / Claude subscription token (claude setup-token) ...
 export ANTHROPIC_API_KEY=sk-ant-...      # or GEMINI_API_KEY, CLAUDE_CODE_OAUTH_TOKEN
 ```
-   Full guide: [LLM providers](#llm-providers-llmrouter).
+   Full guide: [LLM providers](#llm-providers-pyllmrouter).
 
 3. Optional services, only for the steps you use:
 ```bash
@@ -125,9 +130,9 @@ Commands:
 
 ### LLM layer – any provider, auto-detected
 Every LLM-backed command (`chat`, `video`, `infer-lyrics`, `lyrics`, `pipeline`) goes through
-[`llmrouter`](https://github.com/fortalbrz/llmrouter): eight interchangeable backends, a priority-ordered **auto-detection**
+[`pyllmrouter`](https://github.com/fortalbrz/pyllmrouter): eight interchangeable backends, a priority-ordered **auto-detection**
 that only runs when you did not pick a provider, per-provider model defaults, thread-safe and async chats, and retries for
-transient failures. See [LLM providers](#llm-providers-llmrouter).
+transient failures. See [LLM providers](#llm-providers-pyllmrouter).
 
 ### Lyrics library – `download-lyrics`
 ```bash
@@ -143,7 +148,7 @@ apexmusic lyrics       "a lighthouse keeper's last night" -d lyrics -o out/    [
 ```
 The lyric files are split into overlapping chunks (about 800 characters, 3 lines of overlap) and indexed once in a
 persistent **ChromaDB** collection (`--db-path`, `--reindex` rebuilds it). The vectors are computed through
-**llmrouter** by the embedding provider you choose (`--embedding-provider gemini|ollama|llamacpp`, or auto-detected; default
+**pyllmrouter** by the embedding provider you choose (`--embedding-provider gemini|ollama|llamacpp`, or auto-detected; default
 Ollama model `qwen3-embedding:4b`, override with `--embedding-model` or `OLLAMA_EMBED_MODEL` / `GEMINI_EMBED_MODEL`). Every
 embedding space (provider + model) gets **its own collection**, so changing the embedder never mixes incompatible vectors – the
 new space is simply indexed on first use, and an index built before with Ollama `qwen3-embedding:4b` is reused as is. For a
@@ -260,7 +265,7 @@ Handles interaction with language models and document processing.
 
 ### apexmusic.llm.chat
 
-Thin integration layer over [`llmrouter`](https://github.com/fortalbrz/llmrouter), the reusable package that
+Thin integration layer over [`pyllmrouter`](https://github.com/fortalbrz/pyllmrouter), the reusable package that
 holds every LLM provider implementation.
 
 **File**: `src/apexmusic/llm/chat.py`
@@ -268,8 +273,8 @@ holds every LLM provider implementation.
 | Symbol | Description |
 |---|---|
 | `create_llm(provider=None, model=None, **kwargs)` | Create the chat backend. **Use this instead of instantiating provider classes.** |
-| `AbstractChat` | Alias of `llmrouter.BaseChat`: `chat()`, `chat_stream()`, `achat()`, `set_system_message()`, `get_history()`, `reset_conversation()`, `verify_connection()` |
-| `LLMError` | Raised for every LLM failure (alias of `llmrouter.LLMError`) |
+| `AbstractChat` | Alias of `pyllmrouter.BaseChat`: `chat()`, `chat_stream()`, `achat()`, `set_system_message()`, `get_history()`, `reset_conversation()`, `verify_connection()` |
+| `LLMError` | Raised for every LLM failure (alias of `pyllmrouter.LLMError`) |
 | `APEX_DEFAULT_MODELS` | Application model defaults per provider (`claude` → `DEFAULT_CLAUDE_MODEL`, `ollama` → `DEFAULT_OLLAMA_MODEL`) |
 
 ```python
@@ -284,37 +289,37 @@ for token in chat.chat_stream("And a bridge?"):
     print(token, end="")
 ```
 
-All history, streaming and error semantics are those of `llmrouter.BaseChat` (a failed or aborted turn is rolled
-back; every failure is an `LLMError`). See the [llmrouter README](https://github.com/fortalbrz/llmrouter#readme)
+All history, streaming and error semantics are those of `pyllmrouter.BaseChat` (a failed or aborted turn is rolled
+back; every failure is an `LLMError`). See the [pyllmrouter README](https://github.com/fortalbrz/pyllmrouter#readme)
 for the complete API.
 
 ### apexmusic.llm.embeddings
 
-The same thin layer for **text embeddings** (lyric RAG); see [Embeddings](#embeddings-through-llmrouter-too).
+The same thin layer for **text embeddings** (lyric RAG); see [Embeddings](#embeddings-through-pyllmrouter-too).
 
 **File**: `src/apexmusic/llm/embeddings.py`
 
 | Symbol | Description |
 |---|---|
-| `create_app_embedder(provider=None, model=None, **kwargs)` | Create the embedder (any `llmrouter` embedding provider). **The only way embeddings are created.** |
+| `create_app_embedder(provider=None, model=None, **kwargs)` | Create the embedder (any `pyllmrouter` embedding provider). **The only way embeddings are created.** |
 | `APEX_DEFAULT_EMBEDDING_MODELS` | Application embedding defaults per provider (`ollama` → `DEFAULT_OLLAMA_EMBEDDING`) |
 | `collection_name(signature)` | ChromaDB collection of one embedding space (`lyrics` for the legacy Ollama space) |
 
-## LLM providers (llmrouter)
+## LLM providers (pyllmrouter)
 
-All provider logic lives in a separate, reusable project: **[llmrouter](https://github.com/fortalbrz/llmrouter)** – "one chat
-interface, eight LLM backends, automatic provider detection – thread-safe and async". Apex depends on it directly from
-GitHub (`llmrouter[all] @ git+https://github.com/fortalbrz/llmrouter.git`, pinned by `uv.lock`) and only adds
-application defaults on top. The llmrouter README has the full guides (install and sign-in steps with screenshots for
+All provider logic lives in a separate, reusable project: **[pyllmrouter](https://github.com/fortalbrz/pyllmrouter)** – "one chat
+interface, eight LLM backends, automatic provider detection – thread-safe and async". Apex depends on it from
+PyPI (`pyllmrouter[all]>=0.4.2`, pinned by `uv.lock`) and only adds
+application defaults on top. The pyllmrouter README has the full guides (install and sign-in steps with screenshots for
 Claude, Antigravity and Codex), the Python API, the concurrency/async contract and troubleshooting.
 
 What this gives Apex: a Claude subscription, an API key, a Google AI plan, a ChatGPT plan or a local model all work with the
 same commands; batch jobs can share a chat across threads or use one per worker; async code never blocks its event loop;
 and transient failures (connection refused, HTTP 429/5xx) are retried before any output is produced.
 
-### Embeddings through llmrouter too
+### Embeddings through pyllmrouter too
 
-**Every model call in Apex goes through llmrouter – text generation *and* embeddings** (a test fails if any module imports
+**Every model call in Apex goes through pyllmrouter – text generation *and* embeddings** (a test fails if any module imports
 an LLM SDK such as `ollama`, `anthropic` or `google.genai`, or hard-codes a model endpoint). Embeddings follow the same rules as
 chat, restricted to the providers that have an embeddings API:
 
@@ -400,7 +405,7 @@ their own default unless you pass a model.
 Notes: Google ended "Sign in with Google" in the legacy Gemini CLI for individual accounts on 2026-06-18, so `gemini-cli`
 was replaced by `antigravity` (`agy`; the old name still works as a deprecated alias). The Agent SDK tiers, `antigravity` and `codex` do not support `temperature` / `max_tokens` (ignored); the Claude API
 tier never sends `temperature` (current Claude models reject it). See the
-[llmrouter provider guides](https://github.com/fortalbrz/llmrouter#provider-guides) for details.
+[pyllmrouter provider guides](https://github.com/fortalbrz/pyllmrouter#provider-guides) for details.
 
 ### apexmusic.llm.image
 
@@ -593,7 +598,7 @@ def __init__(self, llm_service: AbstractChat, artist_name: str = "Apex Music Mac
 ```
 
 **Parameters**:
-- `llm_service` (AbstractChat): Initialized chat service (any llmrouter provider, see `create_llm`)
+- `llm_service` (AbstractChat): Initialized chat service (any pyllmrouter provider, see `create_llm`)
 - `artist_name` (str): Artist name for video context
 
 **Example**:
@@ -744,7 +749,7 @@ def __init__(self, llm_service: AbstractChat, **kwargs) -> None
 **Parameters**:
 - `llm_service` (AbstractChat, optional): Initialized chat service. Created with `create_llm` if None
 - **Keyword Arguments**:
-  - `provider` (str): llmrouter provider when creating the service (blank = auto-detect)
+  - `provider` (str): pyllmrouter provider when creating the service (blank = auto-detect)
   - `model` (str): Model name when creating the service
   - `base_url` (str): Ollama server URL (selects the `ollama` provider)
   - `artist_name` (str): Artist name for context (default: "Apex Music Machine")
@@ -813,8 +818,8 @@ apexmusicmachine/
 │   ├── __main__.py                 # Typer CLI (all commands)
 │   ├── constants.py                # Defaults (models, servers, folders)
 │   ├── llm/
-│   │   ├── chat.py                 # create_llm(): thin layer over llmrouter + application model defaults
-│   │   ├── embeddings.py           # create_app_embedder(): embeddings over llmrouter + collection naming
+│   │   ├── chat.py                 # create_llm(): thin layer over pyllmrouter + application model defaults
+│   │   ├── embeddings.py           # create_app_embedder(): embeddings over pyllmrouter + collection naming
 │   │   ├── image.py                # ImageGenerator / VideoGenerator (diffusers)
 │   │   └── musicvideo.py           # MusicVideoDirector (LLM-planned scenes and prompts)
 │   └── processing/
@@ -829,7 +834,7 @@ apexmusicmachine/
 ├── tests/                          # pytest suite (LLM layer, translation, music video, image, cartoonizer, lyrics CLI)
 ├── docs/                           # index.html (generated from this README), agent guides, samples
 ├── batches/                        # Windows helper scripts (build, test, lyrics, bots)
-├── pyproject.toml / uv.lock        # dependencies (llmrouter is pinned from GitHub in the lock)
+├── pyproject.toml / uv.lock        # dependencies (pyllmrouter is pinned in the lock)
 ├── ruff.toml                       # lint + format rules
 ├── AGENTS.md / CLAUDE.md           # contributor guidelines
 └── README.md                       # this file
@@ -839,7 +844,7 @@ apexmusicmachine/
 
 ### Core Dependencies
 - **typer**: the command-line interface
-- **llmrouter[all]** (from GitHub): provider-agnostic LLM chat – Claude Agent SDK / API, Gemini API, Antigravity CLI, OpenAI Codex, Ollama, llama.cpp ([repo](https://github.com/fortalbrz/llmrouter))
+- **pyllmrouter[all]** (from PyPI): provider-agnostic LLM chat – Claude Agent SDK / API, Gemini API, Antigravity CLI, OpenAI Codex, Ollama, llama.cpp ([repo](https://github.com/fortalbrz/pyllmrouter))
 - **chromadb**: vector store for the lyric RAG
 - **diffusers**, **transformers**, **accelerate**, **torch**: image / video generation and the AnimeGAN cartoonizer
 - **requests**, **beautifulsoup4**: lyric download (Genius API, AZLyrics scraping) and the Suno gateway client
@@ -883,7 +888,7 @@ export YOUTUBE_CLIENT_SECRET="client_secret.json"   # upload-youtube (OAuth clie
 ```
 
 The complete LLM variable list (`AGY_CLI_*`, `CODEX_*`, llama.cpp key, ...) is in the
-[llmrouter README](https://github.com/fortalbrz/llmrouter#environment-variables).
+[pyllmrouter README](https://github.com/fortalbrz/pyllmrouter#environment-variables).
 
 ### Default Settings
 
@@ -898,7 +903,7 @@ uv run pytest -x                       # stop at the first failure
 ```
 
 The LLM tests use fakes and never touch the network or your credentials; the provider backends themselves are tested in the
-[llmrouter](https://github.com/fortalbrz/llmrouter) project.
+[pyllmrouter](https://github.com/fortalbrz/pyllmrouter) project.
 
 ## Usage Examples
 
@@ -991,14 +996,14 @@ batches\build.bat               # Windows: builds, reinstalls and regenerates do
 
 - **[Jorge Albuquerque](mailto:quantamentalguy@gmail.com)**, Ph.D. [[LinkedIn](https://www.linkedin.com/in/jorgealbuquerque)] [[X](https://x.com/quantamentalguy)]
 - GitHub: [fortalbrz/apexmusicmachine](https://github.com/fortalbrz/apexmusicmachine)
-- Companion project: [fortalbrz/llmrouter](https://github.com/fortalbrz/llmrouter) (the LLM layer, reusable in other projects)
+- Companion project: [fortalbrz/pyllmrouter](https://github.com/fortalbrz/pyllmrouter) (the LLM layer, reusable in other projects)
 - Also, check out the [ollama2cpp](https://github.com/fortalbrz/ollama2cpp) project for a simple and optimized migration from the local LLM server [ollama](https://ollama.com/) to [llama-cpp](https://llama-cpp.com/) (increase your local token generation rate by tunning algorithm).
 
 ## License
 
- [`MIT`](LICENSE). 
+ [`MIT`](LICENSE) 
  
- The companion project [llmrouter](https://github.com/fortalbrz/llmrouter) is MIT-licensed too.
+ The companion project [pyllmrouter](https://github.com/fortalbrz/pyllmrouter) is MIT-licensed too.
 
 ## Support
 
@@ -1010,16 +1015,16 @@ For issues, questions, or feature requests:
 ## Changelog
 
 ### Unreleased
-- All LLM access now goes through [llmrouter](https://github.com/fortalbrz/llmrouter): 8 providers (Claude Agent SDK token/login,
+- All LLM access now goes through [pyllmrouter](https://github.com/fortalbrz/pyllmrouter): 8 providers (Claude Agent SDK token/login,
   Claude API, Gemini API, Antigravity CLI, OpenAI Codex, Ollama, llama.cpp) with auto-detection when no provider is set
 - `--provider` and `lyrics --backend` no longer default to `ollama` / `claude`; global `--provider` / `--model` also apply to
   `lyrics` and `infer-lyrics`
-- Lyric embeddings now go through llmrouter as well (`gemini`, `ollama` or `llamacpp`, auto-detected when not set): new
+- Lyric embeddings now go through pyllmrouter as well (`gemini`, `ollama` or `llamacpp`, auto-detected when not set): new
   `--embedding-provider` / `--embedding-model` options, one ChromaDB collection per embedding space (an existing Ollama
   `qwen3-embedding:4b` index is reused), and a test that forbids direct model-SDK imports anywhere in `src/`
 - The `pipeline` lyric step now honours the global `--provider` / `--model`
 - New `apexmusic providers` command (`--embeddings` for the embedding providers); `apexmusic test` reports provider availability
-- Removed the direct `ollama` dependency (it is only used through llmrouter)
+- Removed the direct `ollama` dependency (it is only used through pyllmrouter)
 - Fixed a stray space in the default Ollama model name
 
 ### Version 0.1.0 (Alpha)

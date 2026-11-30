@@ -1,4 +1,4 @@
-"""Text embeddings for Apex Music Machine — a thin layer over the ``llmrouter`` package.
+"""Text embeddings for Apex Music Machine — a thin layer over the ``pyllmrouter`` package.
 
 Embeddings follow the same rules as chat (see :mod:`apexmusic.llm.chat`): provider precedence is the
 explicit ``--embedding-provider`` → ``EMBEDDING_BACKEND`` → ``LLMROUTER_EMBEDDING_PROVIDER`` →
@@ -17,7 +17,7 @@ import os
 import re
 from typing import Any
 
-from llmrouter import BaseEmbedder, Provider, create_embedder
+from pyllmrouter import BaseEmbedder, Provider, create_embedder
 
 from apexmusic.constants import DEFAULT_OLLAMA_EMBEDDING
 
@@ -32,7 +32,7 @@ __all__ = [
 #: Per-provider embedding model defaults of this application (below ``OLLAMA_EMBED_MODEL`` etc.).
 APEX_DEFAULT_EMBEDDING_MODELS: dict[Provider, str] = {Provider.OLLAMA: DEFAULT_OLLAMA_EMBEDDING}
 
-#: Collection used before embeddings went through llmrouter: always Ollama ``qwen3-embedding:4b``.
+#: Collection used before embeddings went through pyllmrouter: always Ollama ``qwen3-embedding:4b``.
 LEGACY_COLLECTION = "lyrics"
 LEGACY_SIGNATURE = f"{Provider.OLLAMA.value}:{DEFAULT_OLLAMA_EMBEDDING}"
 

@@ -1,4 +1,4 @@
-"""Lyrics metadata and translation service on top of any ``llmrouter`` LLM provider."""
+"""Lyrics metadata and translation service on top of any ``pyllmrouter`` LLM provider."""
 
 import logging
 import re
@@ -102,7 +102,7 @@ def _parse_translation(raw: str, language: str) -> dict:
 class LyricsTranslationService:
     """Generate title, analysis, social post, and translations for song lyrics.
 
-    Uses any ``llmrouter`` provider as the LLM backend. Each processing step runs in
+    Uses any ``pyllmrouter`` provider as the LLM backend. Each processing step runs in
     an isolated chat session so failures are contained to individual fields.
 
     Args:

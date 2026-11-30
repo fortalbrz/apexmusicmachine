@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for the llmrouter integration layer (``apexmusic.llm.chat``) and the provider CLI wiring.
+"""Tests for the pyllmrouter integration layer (``apexmusic.llm.chat``) and the provider CLI wiring.
 
 The provider backends themselves (Claude Agent SDK, Anthropic API, Gemini, Ollama, llama.cpp ...) are
-tested in the ``llmrouter`` package; here we verify the application contract: defaults, precedence,
+tested in the ``pyllmrouter`` package; here we verify the application contract: defaults, precedence,
 auto-detection only when nothing is set, and the CLI plumbing.
 """
 
@@ -11,8 +11,8 @@ import sys
 from unittest.mock import patch
 
 import pytest
-from llmrouter import LLMError, NoProviderAvailableError, Provider, ProviderStatus
-from llmrouter.providers import AnthropicChat, GeminiChat, OllamaChat
+from pyllmrouter import LLMError, NoProviderAvailableError, Provider, ProviderStatus
+from pyllmrouter.providers import AnthropicChat, GeminiChat, OllamaChat
 from typer.testing import CliRunner
 
 from apexmusic import __main__ as cli
@@ -21,15 +21,15 @@ from apexmusic.llm.chat import APEX_DEFAULT_MODELS, AbstractChat, create_llm
 
 
 def _only_available(*available: Provider):
-    """Patch llmrouter's probe so exactly ``available`` providers look usable."""
+    """Patch pyllmrouter's probe so exactly ``available`` providers look usable."""
 
     def probe(provider):
-        from llmrouter import normalize_provider
+        from pyllmrouter import normalize_provider
 
         p = normalize_provider(provider)
         return ProviderStatus(p, p in available, "stub")
 
-    return patch("llmrouter.registry.probe_provider", probe)
+    return patch("pyllmrouter.registry.probe_provider", probe)
 
 
 class TestApplicationDefaults:
@@ -42,8 +42,8 @@ class TestApplicationDefaults:
     def test_ollama_default_model_has_no_stray_whitespace(self):
         assert DEFAULT_OLLAMA_MODEL.strip() == DEFAULT_OLLAMA_MODEL
 
-    def test_abstract_chat_is_the_llmrouter_base(self):
-        from llmrouter import BaseChat
+    def test_abstract_chat_is_the_pyllmrouter_base(self):
+        from pyllmrouter import BaseChat
 
         assert AbstractChat is BaseChat
 
@@ -83,7 +83,7 @@ class TestExplicitProvider:
         assert chat.base_url == "http://box:1"
 
     def test_explicit_provider_is_never_probed(self):
-        with patch("llmrouter.registry.probe_provider", side_effect=AssertionError("must not probe")):
+        with patch("pyllmrouter.registry.probe_provider", side_effect=AssertionError("must not probe")):
             create_llm("ollama")
 
     def test_unknown_provider_is_an_error_not_a_fallback(self):
@@ -144,7 +144,7 @@ class TestCliWiring:
             ProviderStatus(Provider.ANTHROPIC, True, "key set"),
             ProviderStatus(Provider.OLLAMA, False, "down"),
         ]
-        with patch("llmrouter.probe_providers", return_value=statuses):
+        with patch("pyllmrouter.probe_providers", return_value=statuses):
             result = CliRunner().invoke(cli.app, ["providers"])
         assert result.exit_code == 0
         assert "1. [OK ] anthropic" in result.output
@@ -152,7 +152,7 @@ class TestCliWiring:
 
     def test_providers_command_json_and_exit_code_when_none_available(self):
         statuses = [ProviderStatus(Provider.OLLAMA, False, "down")]
-        with patch("llmrouter.probe_providers", return_value=statuses):
+        with patch("pyllmrouter.probe_providers", return_value=statuses):
             result = CliRunner().invoke(cli.app, ["providers", "--json"])
         assert result.exit_code == 1
         assert json.loads(result.output) == [{"provider": "ollama", "available": False, "detail": "down"}]
@@ -244,11 +244,11 @@ class TestLyricsCommandsProviderPrecedence:
 
 
 class TestNewProviders:
-    """The two providers added in llmrouter 0.3.0 resolve through the application layer."""
+    """The two providers added in pyllmrouter 0.3.0 resolve through the application layer."""
 
     def test_antigravity_and_its_agy_alias(self, monkeypatch):
         monkeypatch.setenv("AGY_CLI_PATH", sys.executable)  # any existing executable stands in for agy
-        from llmrouter.providers import AntigravityChat
+        from pyllmrouter.providers import AntigravityChat
 
         for name in ("antigravity", "agy"):
             chat = create_llm(name)
@@ -257,7 +257,7 @@ class TestNewProviders:
             assert not chat.model  # no application default: the CLI's own default model
 
     def test_codex(self):
-        from llmrouter.providers import CodexChat
+        from pyllmrouter.providers import CodexChat
 
         chat = create_llm("codex")
         assert isinstance(chat, CodexChat)
