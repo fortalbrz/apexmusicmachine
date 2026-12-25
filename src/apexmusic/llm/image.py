@@ -58,6 +58,15 @@ OFFLOAD_MODES = ("auto", "none", "model", "sequential")
 _GIB = 1024**3
 
 
+#: Setting with the model of each image backend, for every name the router accepts.
+_IMAGE_MODEL_SETTINGS = {
+    "diffusers": "image.diffusers_model",
+    "gemini": "image.gemini_model",
+    "openai": "image.openai_model",
+    "gpt-image": "image.openai_model",
+}
+
+
 def generate_image(
     prompt: str,
     *,
@@ -75,7 +84,7 @@ def generate_image(
     Args:
         prompt: What to draw.
         provider: ``diffusers``, ``gemini``, ``openai``, ``antigravity``, ``claude``, ``codex`` or ``auto``.
-        model: Model id for the backend; ``None`` uses the router's setting.
+        model: Model id for the backend; ``None`` uses the environment variable, then the router's setting.
         size: ``"WIDTHxHEIGHT"`` where the backend supports it.
         seed: Random seed (diffusers only).
 
@@ -88,6 +97,9 @@ def generate_image(
         or pyllmrouter.load_config().image.provider
         or DEFAULT_IMAGE_PROVIDER
     )
+    setting = _IMAGE_MODEL_SETTINGS.get(chosen.lower())
+    if setting and not (model or "").strip():  # the router would prefer its configuration file to the variable
+        model = config.value(setting)
     return pyllmrouter.generate_image(prompt, chosen, model, size=size, seed=seed)
 
 

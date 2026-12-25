@@ -277,6 +277,14 @@ class TestGenerateImage:
         monkeypatch.setenv("LLMROUTER_IMAGE_PROVIDER", "  ")
         assert generate_image("x", provider=" ").provider == "codex"
 
+    def test_the_model_variable_wins_over_the_routers_file(self, router, monkeypatch):
+        pyllmrouter.config_path().write_text('[image]\ndiffusers_model = "file"\n', encoding="utf-8")
+        generate_image("x")
+        monkeypatch.setenv("DIFFUSERS_IMAGE_MODEL", "variable")
+        generate_image("x")
+        generate_image("x", model="argument")
+        assert [model for _, _, model, _ in router] == [None, "variable", "argument"]
+
     @pytest.mark.parametrize("source", ["argument", "environment", "config"])
     def test_auto_is_the_routers_own_selection(self, source, monkeypatch):
         class Fake:
