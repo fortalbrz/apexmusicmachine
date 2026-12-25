@@ -1,3 +1,7 @@
 @echo off
-set PYTHONPATH=src;%PYTHONPATH%
-python -m apexmusic --verbose cartoon --input "D:\users\jorge\OneDrive\Music\sonoria\videos\clip\NTNB\ntnb_wide\ntnb_wide.mp4" --output "D:\users\jorge\OneDrive\Music\sonoria\videos\clip\NTNB\ntnb_wide\ntnb_catoon2_wide.mp4"
+REM Usage: sample.bat input.mp4 output.mp4
+if "%~2"=="" (
+    echo Usage: %~nx0 input.mp4 output.mp4
+    exit /b 1
+)
+uv run --project "%~dp0.." apexmusic --verbose cartoon --input "%~1" --output "%~2"

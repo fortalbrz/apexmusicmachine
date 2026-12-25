@@ -1,7 +1,8 @@
 @echo off
+setlocal
 chcp 65001 >nul
-set PYTHONPATH=src;%PYTHONPATH%
 set PYTHONIOENCODING=utf-8
-python --version
-python -m apexmusic ver
-python -m apexmusic --verbose %1 %2 %3 %4 %5 %6 %7 %8 %9
+REM --project instead of cd: relative file names and .env stay those of the folder you call this from
+uv run --project "%~dp0." python --version
+uv run --project "%~dp0." apexmusic ver
+uv run --project "%~dp0." apexmusic --verbose %*
