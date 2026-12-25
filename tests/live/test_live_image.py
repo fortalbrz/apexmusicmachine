@@ -1,6 +1,7 @@
 """Pictures from real local models. The first run downloads the weights from Hugging Face (several GB)."""
 
 import os
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -22,9 +23,10 @@ pytestmark = [pytest.mark.live, pytest.mark.usefixtures("_free_gpu")]
 
 
 def test_text_to_image(output_folder: Path) -> None:
-    # The backend's default, SDXL Turbo, keeps 6.5 GiB of float16 weights on the GPU. For a smaller card set
+    # The backend's default, SDXL Turbo, takes up to 9 GiB; Windows swaps what an 8 GB card cannot hold. For less set
     # DIFFUSERS_IMAGE_MODEL, e.g. to stable-diffusion-v1-5/stable-diffusion-v1-5.
-    require_gpu(3.5 if os.environ.get("DIFFUSERS_IMAGE_MODEL", "").strip() else 7)
+    default = 6.5 if sys.platform == "win32" else 9
+    require_gpu(3.5 if os.environ.get("DIFFUSERS_IMAGE_MODEL", "").strip() else default)
     model = load_image_model()
     result = generate_image(
         "a wooden cabin beside a mountain lake at sunrise, photograph",

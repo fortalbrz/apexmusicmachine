@@ -72,4 +72,4 @@ free GPU memory, FFmpeg or the weights are missing; look at the skips before cal
 |---|---|
 | `APEXMUSIC_LIVE_OUTPUT` | keep the results in this folder (default: a temporary one) |
 | `APEXMUSIC_LIVE_VIDEO_MODEL`, `APEXMUSIC_LIVE_IMAGE_TO_VIDEO_MODEL` | other video models |
-| `DIFFUSERS_IMAGE_MODEL` | another text-to-image model; the default, SDXL Turbo, needs about 7 GiB of free GPU memory |
+| `DIFFUSERS_IMAGE_MODEL` | another text-to-image model; the default, SDXL Turbo, needs about 9 GiB of free GPU memory (6.5 GiB on Windows, which swaps the rest) |

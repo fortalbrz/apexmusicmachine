@@ -106,11 +106,11 @@ docker build -t gcui/suno-api:latest suno-api
 
 Local models are downloaded the first time they are used, from Hugging Face (`cartoon`: from GitHub and PyTorch). The sizes come from the file lists of the
 repositories (December 2026). The memory figures are **estimates** from the size of the weights, not measurements,
-except the one for `generate-video`.
+except those for SDXL Turbo and SANA-Video.
 
 | Used by | Default model | Download | Free GPU memory | Licence |
 |---|---|---|---|---|
-| `image`, `render --mode stills` | `stabilityai/sdxl-turbo` | 13.9 GB | about 7 GiB | Stability AI **non-commercial** |
+| `image`, `render --mode stills` | `stabilityai/sdxl-turbo` | 13.9 GB | about 9 GiB; with 8 GB, Windows swaps the rest to main memory and a picture takes about 10 s | Stability AI **non-commercial** |
 | `image --reference` | `stable-diffusion-v1-5/stable-diffusion-v1-5` | 5.5 GB | about 3.5 GiB | CreativeML OpenRAIL-M (commercial use allowed, some uses prohibited) |
 | `generate-video`, `render` | `Efficient-Large-Model/SANA-Video_2B_480p_diffusers` | 14.0 GB | about 9 GiB with `--offload model`, 5 to 6.5 GiB with `sequential`; plus about 10 GB of main memory | Apache-2.0 |
 | `cartoon` | AnimeGAN (and RAFT with `--optical_flow`) | small | about 2 GiB, more for large frames | see [animegan2-pytorch](https://github.com/bryandlee/animegan2-pytorch) |
@@ -276,7 +276,9 @@ layer in use (needs least, slower); `auto` picks the fastest that fits the free 
 about 9 GiB in `model` mode for its default 81 frames, so on an 8 GB card `auto` picks `sequential`, as it does for the other
 three large models. On an RTX 5060 Ti 8 GB a step then takes about 13 s for 81 frames (about 12 minutes for a clip of 50 steps) and 5 s for
 33 frames. Do not force `model` there: Windows then swaps GPU memory to main memory, and an 81-frame clip of only 30 steps took
-84 minutes. Fewer `--frames` and `--steps` make any mode faster.
+84 minutes. Fewer `--frames` and `--steps` make any mode faster: 25 steps took under 7 minutes and still looked sharp.
+
+The small `text-to-video-ms-1.7b` often draws a stock-photo watermark into its clips: use it for tests only.
 
 ### Music video planning – `video`
 ```bash
@@ -1234,7 +1236,7 @@ the weights are missing.
 |---|---|
 | `APEXMUSIC_LIVE_OUTPUT` | Folder that keeps the results (default: a temporary one) |
 | `APEXMUSIC_LIVE_VIDEO_MODEL`, `APEXMUSIC_LIVE_IMAGE_TO_VIDEO_MODEL` | Other video models |
-| `DIFFUSERS_IMAGE_MODEL` | Another text-to-image model. The default, SDXL Turbo, needs about 7 GiB of free memory: on an 8 GB card use `stable-diffusion-v1-5/stable-diffusion-v1-5` |
+| `DIFFUSERS_IMAGE_MODEL` | Another text-to-image model. The default, SDXL Turbo, needs about 9 GiB (6.5 GiB on Windows, which swaps the rest); a smaller one is `stable-diffusion-v1-5/stable-diffusion-v1-5` |
 
 ## Usage Examples
 
