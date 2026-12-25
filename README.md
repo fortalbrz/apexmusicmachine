@@ -157,6 +157,7 @@ Options:
 Commands:
   ver                    Show the version
   providers              Show which LLM and embedding providers are available (--embeddings, --json)
+  config                 Show the settings and their origin, or create apexmusic.toml (show | init | path)
   chat                   Interactive chat with the AI assistant
   test                   System health checks (GPU, FFmpeg, LLM and embedding providers)
   download-lyrics        Download all lyrics of a band as markdown files
@@ -369,7 +370,7 @@ and the providers, and prints one line for each.
 
 ### Paths
 The default folders are `lyrics` (song library), `.chromadb` (its index) and `output` (lyrics packages, plans, pictures, clips)
-inside `APEXMUSIC_HOME`. When that is not set they are in `d:\dev\bots\apex` if this folder exists, else in the current folder
+inside `APEXMUSIC_HOME`; `APEXMUSIC_LYRICS_DIR`, `APEXMUSIC_INDEX_DIR` and `APEXMUSIC_OUTPUT_DIR` move one of them. When that is not set they are in `d:\dev\bots\apex` if this folder exists, else in the current folder
 (see [`constants.py`](src/apexmusic/constants.py)). `generate-music` and `pipeline` write to `output` in the
 current folder by default. The options `-d` / `--lyrics-dir`, `--db-path` and `-o` choose other places.
 
@@ -416,6 +417,15 @@ Configuration constants and defaults.
 - `DEFAULT_CLAUDE_MODEL = 'claude-sonnet-4-6'`: Default model of the `claude` (Anthropic API) provider
 - `DEFAULT_IMAGE_PROVIDER = 'diffusers'`: Image backend when nothing else selects one
 - `DEFAULT_SAMPLE_LYRICS_DIR`, `DEFAULT_VECTORDB_DIR`, `DEFAULT_OUTPUT_DIR`, `DEFAULT_OUTPUT_LYRICS_DIR`: Default folders (see [Paths](#paths))
+
+### apexmusic.config
+
+**File**: `src/apexmusic/config.py`
+
+`SETTINGS` lists every setting with its environment variable, type and default. `load()` runs when the package is imported and
+copies the values of `apexmusic.toml` into the variables that are not set; `value("video.steps")` returns a checked, typed value.
+After changing `SETTINGS`, write `config.example_text()` to `apexmusic.example.toml` (a test compares them). See
+[Configuration](#configuration).
 
 ### apexmusic.media and apexmusic.common
 
@@ -1117,6 +1127,7 @@ apexmusicmachine/
 ├── src/apexmusic/
 │   ├── __init__.py                 # Package metadata
 │   ├── __main__.py                 # Typer CLI (all commands)
+│   ├── config.py                   # apexmusic.toml and the environment variables behind it
 │   ├── constants.py                # Defaults (models, folders)
 │   ├── common.py                   # File names, durations, sizes
 │   ├── media.py                    # FFmpeg / FFprobe helpers
@@ -1138,6 +1149,7 @@ apexmusicmachine/
 ├── tests/                          # pytest suite (offline); tests/live runs real models on the GPU
 ├── docs/                           # index.html (generated from this README), agent guides, samples
 ├── batches/                        # Windows helper scripts (build, test, lyrics, bots)
+├── apexmusic.example.toml          # every setting, explained
 ├── pyproject.toml / uv.lock        # dependencies (pyllmrouter is pinned in the lock)
 ├── ruff.toml                       # lint + format rules
 ├── AGENTS.md / CLAUDE.md           # contributor guidelines
@@ -1163,6 +1175,58 @@ apexmusicmachine/
 - **FFmpeg / FFprobe** (`generate-video`, `render`, `pipeline`; with NVENC for `cartoon`), **Docker** (Suno gateway), an LLM/embedding backend of your choice (e.g. **Ollama**), **Selenium** (optional, `bots`)
 
 ## Configuration
+
+Each setting is looked up in this order, and the first value found is used:
+
+1. the option of the command, e.g. `--steps 25`
+2. the environment variable, e.g. `APEXMUSIC_VIDEO_STEPS=25`, also from a [`.env` file](#the-env-file)
+3. the [configuration file](#configuration-file) `apexmusic.toml`
+4. the built-in default
+
+### Configuration File
+
+`apexmusic.toml` holds the settings that should apply to every run. It is optional.
+
+```bash
+apexmusic config init    # write a commented apexmusic.toml in the current folder; it never replaces one
+apexmusic config         # list every setting, its value and where that comes from
+apexmusic config path    # print the file in use
+```
+
+```toml
+[llm]
+provider = "ollama"
+ollama_model = "qwen3.5:9b-q4_K_M"
+
+[paths]
+output = "output"          # a relative path starts at the folder of this file
+
+[video]
+steps = 25
+
+[render]
+mode = "stills"
+
+[youtube]
+privacy = "unlisted"
+```
+
+[`apexmusic.example.toml`](apexmusic.example.toml) lists every setting with its description, allowed values, default and
+environment variable. The sections are `paths`, `llm`, `embeddings`, `image`, `video`, `render`, `cartoon`, `lyrics`, `suno`,
+`youtube`, `pipeline` and `bots`.
+
+- **Where it is searched:** the current folder, the folders above it, the source checkout, `~/.apexmusic`. The first file found is
+  used alone. `APEXMUSIC_CONFIG` names another file, or switches this off with `off`.
+- **Mistakes:** an unknown name, a wrong type or an invalid value stops every command, with the name of the setting.
+- **Secrets** (API keys, tokens, cookies) are refused: put them in `.env`.
+- **pyllmrouter:** its own `~/.llmrouter/config.toml` still works; a setting of `apexmusic.toml` wins over it.
+- **Windows paths:** write `"d:/music"` or `'d:\music'`.
+
+### The .env File
+
+Environment variables can be written, without `export`, in a file called `.env`, which is loaded when it exists. Apex reads the
+one of a source checkout and then the one of the current folder (or the nearest folder above it); pyllmrouter also reads
+`~/.llmrouter/.env`. A variable that is already set always wins. Never commit this file.
 
 ### Environment Variables
 
@@ -1204,10 +1268,7 @@ export SUNO_DOCKER_IMAGE="gcui/suno-api:latest"  # image started by suno-gateway
 export YOUTUBE_CLIENT_SECRET="client_secret.json"   # upload-youtube, pipeline (OAuth client secret)
 ```
 
-The variables can also be written, without `export`, in a file called `.env`. Apex reads the one of a source checkout and then
-the one of the current folder (or the nearest folder above it). A variable that is already set always wins.
-
-The complete LLM variable list (`AGY_CLI_*`, `CODEX_*`, llama.cpp key, ...) is in the
+[`apexmusic.example.toml`](apexmusic.example.toml) names the variable of every other setting. The complete LLM variable list (`AGY_CLI_*`, `CODEX_*`, llama.cpp key, ...) is in the
 [pyllmrouter README](https://github.com/fortalbrz/pyllmrouter#environment-variables).
 
 ### Default Settings
@@ -1353,6 +1414,8 @@ For issues, questions, or feature requests:
 ## Changelog
 
 ### Unreleased
+- **New configuration file `apexmusic.toml`** and `config` command; environment variables and `.env` win over it. New variables for
+  settings that only had an option, and `--no-keep-clips` / `--no-optical-flow` to override them
 - **New `image` command**: pictures through pyllmrouter (local `diffusers` by default, or Gemini, OpenAI, Antigravity, Claude,
   Codex) and variations of reference pictures with Stable Diffusion
 - **New `generate-video` command**: text-to-video and picture-to-video with local models (SANA-Video 2B by default)

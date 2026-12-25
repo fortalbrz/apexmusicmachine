@@ -26,8 +26,22 @@ def _home() -> Path:
     return _LEGACY_HOME if _LEGACY_HOME.is_dir() else Path()
 
 
-DEFAULT_SAMPLE_LYRICS_DIR = str(_home() / "lyrics")
-DEFAULT_VECTORDB_DIR = str(_home() / ".chromadb")
+def _folder(variable: str, name: str) -> str:
+    """Choose a default folder.
 
-DEFAULT_OUTPUT_DIR = str(_home() / "output")
+    Args:
+        variable: Environment variable that names it.
+        name: Its name inside the home folder otherwise.
+
+    Returns:
+        The path.
+    """
+    configured = os.environ.get(variable, "").strip()
+    return str(Path(configured).expanduser() if configured else _home() / name)
+
+
+DEFAULT_SAMPLE_LYRICS_DIR = _folder("APEXMUSIC_LYRICS_DIR", "lyrics")
+DEFAULT_VECTORDB_DIR = _folder("APEXMUSIC_INDEX_DIR", ".chromadb")
+
+DEFAULT_OUTPUT_DIR = _folder("APEXMUSIC_OUTPUT_DIR", "output")
 DEFAULT_OUTPUT_LYRICS_DIR = str(Path(DEFAULT_OUTPUT_DIR) / "lyrics")

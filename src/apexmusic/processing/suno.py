@@ -19,6 +19,7 @@ from pathlib import Path
 
 import requests
 
+from apexmusic import config
 from apexmusic.common import safe_filename
 
 logger = logging.getLogger(__name__)
@@ -192,7 +193,7 @@ class SunoClient:
     """
 
     def __init__(self, api_url: str | None = None) -> None:
-        url = api_url or os.environ.get("SUNO_API_URL", "").strip() or f"http://localhost:{_DEFAULT_PORT}"
+        url = api_url or os.environ.get("SUNO_API_URL", "").strip() or f"http://localhost:{config.value('suno.port')}"
         self.api_url = url.rstrip("/")
         self._session = requests.Session()
 

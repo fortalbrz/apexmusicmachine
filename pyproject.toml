@@ -26,6 +26,7 @@ dependencies = [
     # CLI
     "typer>=0.12.0",
     "python-dotenv>=1.2",
+    "tomli>=2.0; python_version < '3.11'",
     "tqdm>=4.66",
     # ALL model access (chat, embeddings, text-to-image): Claude Agent SDK / API, Gemini API, Antigravity, Codex, Ollama, llama.cpp
     "pyllmrouter[all]>=0.4.7",

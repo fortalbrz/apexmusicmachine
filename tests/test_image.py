@@ -431,6 +431,20 @@ class TestVideoModelChoice:
         with pytest.raises(ValueError, match="CUDA"):
             VideoGenerator(device="cpu", offload="model")
 
+    def test_settings_fill_what_the_caller_leaves_out(self, ms_model, monkeypatch):
+        for name, text in {"FRAMES": "3", "STEPS": "2", "GUIDANCE": "0", "VARIANT": "fp16", "OFFLOAD": "none"}.items():
+            monkeypatch.setenv(f"APEXMUSIC_VIDEO_{name}", text)
+        generator = VideoGenerator(ms_model, device="cpu")
+        assert (generator.variant, generator.offload) == ("fp16", "none")
+        generator = VideoGenerator(ms_model, device="cpu", variant="main", offload="auto")
+        assert (generator.variant, generator.offload) == ("main", "auto")
+
+        generator.variant = None  # the small test model has only its main files
+        calls = _spy(monkeypatch, type(generator.pipeline))
+        assert len(generator.generate("cat", height=32, width=32)) == 3
+        assert len(generator.generate("cat", height=32, width=32, num_frames=2, num_inference_steps=1)) == 2
+        assert [(c["num_inference_steps"], c["guidance_scale"]) for c in calls] == [(2, 0), (1, 0)]
+
     def test_bad_frame_count(self, ms_model):
         with pytest.raises(ValueError, match="num_frames"):
             VideoGenerator(ms_model).generate("cat", num_frames=0)

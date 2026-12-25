@@ -1,0 +1,263 @@
+# Configuration of Apex Music Machine.
+#
+# Copy this file to apexmusic.toml (or run 'apexmusic config init') and remove the # of the lines you want to
+# change. The file is searched in the current folder and those above it, in the source checkout and in
+# ~/.apexmusic; APEXMUSIC_CONFIG names another one.
+#
+# Order, highest first: command option, environment variable (.env files included), this file, built-in
+# default.
+# Secrets (API keys, tokens, cookies) are not accepted here: put them in .env.
+# 'apexmusic config show' lists the values in use and where each one comes from.
+
+
+# Folders. A relative path starts at the folder of this file; ~ is your home folder.
+[paths]
+
+# Folder that holds the default lyrics, index and output folders.
+# Default: d:/dev/bots/apex if it exists, else the current folder. Variable: APEXMUSIC_HOME
+#home = "~/apexmusic"
+
+# Lyrics used as the source of style (.md files).
+# Default: <home>/lyrics. Variable: APEXMUSIC_LYRICS_DIR
+#lyrics = "~/apexmusic/lyrics"
+
+# ChromaDB index of the lyrics.
+# Default: <home>/.chromadb. Variable: APEXMUSIC_INDEX_DIR
+#index = "~/apexmusic/.chromadb"
+
+# Generated lyrics, plans, pictures and clips.
+# Default: <home>/output. Variable: APEXMUSIC_OUTPUT_DIR
+#output = "~/apexmusic/output"
+
+
+# Text generation: lyrics, chat, translation and the video plan. API keys go in .env.
+[llm]
+
+# claude-agent-token | claude-agent-login | claude | gemini | antigravity | codex | ollama | llamacpp.
+# Default: the first one available, in that order. Variable: LLM_BACKEND
+#provider = "ollama"
+
+# Model of the Anthropic API and, unless claude_agent_model is set, of the Claude agent.
+# Default: claude-sonnet-4-6. Variable: CLAUDE_MODEL
+#claude_model = "claude-sonnet-4-6"
+
+# Model of claude-agent-token and claude-agent-login.
+# Default: claude_model. Variable: CLAUDE_AGENT_MODEL
+#claude_agent_model = "claude-sonnet-4-6"
+
+# Model of the Gemini API.
+# Default: that of pyllmrouter. Variable: GEMINI_MODEL
+#gemini_model = "gemini-3.5-flash"
+
+# Model of the Antigravity CLI.
+# Default: that of the CLI. Variable: AGY_CLI_MODEL
+#antigravity_model = "gemini-3.5-flash"
+
+# Model of Codex.
+# Default: that of pyllmrouter. Variable: CODEX_MODEL
+#codex_model = "gpt-5.5"
+
+# Model of Ollama; it must be installed.
+# Default: qwen3.5:9b-q4_K_M. Variable: OLLAMA_MODEL
+#ollama_model = "qwen3.5:9b-q4_K_M"
+
+# Model of the llama.cpp server.
+# Default: the one it has loaded. Variable: LLAMACPP_MODEL
+#llamacpp_model = "my-model"
+
+# Address of Ollama.
+# Default: that of pyllmrouter, on this computer. Variable: OLLAMA_SERVER
+#ollama_server = "http://my-server:1234"
+
+# Address of the llama.cpp server.
+# Default: that of pyllmrouter, on this computer. Variable: LLAMACPP_SERVER
+#llamacpp_server = "http://my-server:1234"
+
+
+# Text embeddings: the index of the lyrics.
+[embeddings]
+
+# gemini | ollama | llamacpp.
+# Default: the first one available, in that order. Variable: EMBEDDING_BACKEND
+#provider = "ollama"
+
+# Embedding model of the Gemini API.
+# Default: gemini-embedding-001. Variable: GEMINI_EMBED_MODEL
+#gemini_model = "gemini-embedding-001"
+
+# Embedding model of Ollama.
+# Default: qwen3-embedding:4b. Variable: OLLAMA_EMBED_MODEL
+#ollama_model = "qwen3-embedding:4b"
+
+# Embedding model of the llama.cpp server.
+# Default: the one it has loaded. Variable: LLAMACPP_EMBED_MODEL
+#llamacpp_model = "my-embedding-model"
+
+
+# Pictures: 'image' and 'render --mode stills'.
+[image]
+
+# diffusers (own GPU) | gemini | openai | antigravity | claude | codex | auto.
+# Default: diffusers. Variable: LLMROUTER_IMAGE_PROVIDER
+#provider = "diffusers"
+
+# Hugging Face model. The default is for non-commercial use only.
+# Default: stabilityai/sdxl-turbo. Variable: DIFFUSERS_IMAGE_MODEL
+#diffusers_model = "stable-diffusion-v1-5/stable-diffusion-v1-5"
+
+# Image model of the Gemini API.
+# Default: that of pyllmrouter. Variable: GEMINI_IMAGE_MODEL
+#gemini_model = "gemini-2.5-flash-image"
+
+# Image model of OpenAI.
+# Default: that of pyllmrouter. Variable: OPENAI_IMAGE_MODEL
+#openai_model = "gpt-image-2.5"
+
+# WIDTHxHEIGHT of 'image' (multiples of 8 for diffusers).
+# Default: that of the model. Variable: APEXMUSIC_IMAGE_SIZE
+#size = "768x512"
+
+
+# Clips: 'generate-video', 'render' and 'pipeline'.
+[video]
+
+# Hugging Face video model.
+# Default: Efficient-Large-Model/SANA-Video_2B_480p_diffusers. Variable: APEXMUSIC_VIDEO_MODEL
+#model = "Efficient-Large-Model/SANA-Video_2B_480p_diffusers"
+
+# Weight files of the model, for models that offer several.
+# Default: the main ones. Variable: APEXMUSIC_VIDEO_VARIANT
+#variant = "fp16"
+
+# WIDTHxHEIGHT of 'generate-video'.
+# Default: that of the model. Variable: APEXMUSIC_VIDEO_SIZE
+#size = "832x480"
+
+# Frames generated per clip: fewer is faster.
+# Default: that of the model. Variable: APEXMUSIC_VIDEO_FRAMES
+#frames = 81
+
+# Denoising steps: fewer is faster, more is cleaner.
+# Default: that of the model. Variable: APEXMUSIC_VIDEO_STEPS
+#steps = 25
+
+# How closely to follow the prompt.
+# Default: that of the model. Variable: APEXMUSIC_VIDEO_GUIDANCE
+#guidance = 6.0
+
+# Frame rate of the file written by 'generate-video'.
+# Default: that of the model. Variable: APEXMUSIC_VIDEO_FPS
+#fps = 16
+
+# GPU memory: none keeps the whole model there, model only the part in use, sequential only the layer in use
+# (slowest); auto chooses from the free memory.
+# Values: auto, none, model, sequential
+# Default: auto. Variable: APEXMUSIC_VIDEO_OFFLOAD
+#offload = "auto"
+
+
+# The finished music video: 'render'.
+[render]
+
+# video = moving clips; stills = slow zoom into one picture per scene (much faster).
+# Values: video, stills
+# Default: video. Variable: APEXMUSIC_RENDER_MODE
+#mode = "video"
+
+# WIDTHxHEIGHT, both even.
+# Default: 832x480. Variable: APEXMUSIC_RENDER_SIZE
+#size = "832x480"
+
+# Frame rate.
+# Default: 16. Variable: APEXMUSIC_RENDER_FPS
+#fps = 16
+
+# Keep the clip of every scene after a complete render.
+# Default: false. Variable: APEXMUSIC_RENDER_KEEP_CLIPS
+#keep_clips = false
+
+
+# Video to cartoon: 'cartoon' (always on the local GPU).
+[cartoon]
+
+# Use optical flow to reduce flicker (slower).
+# Default: false. Variable: APEXMUSIC_CARTOON_OPTICAL_FLOW
+#optical_flow = false
+
+# Frames processed at once; reduced when GPU memory runs out.
+# Default: 8. Variable: APEXMUSIC_CARTOON_BATCH_SIZE
+#batch_size = 8
+
+# Encoder of FFmpeg.
+# Values: h264_nvenc, hevc_nvenc, av1_nvenc, libx264, libx265
+# Default: h264_nvenc. Variable: APEXMUSIC_CARTOON_CODEC
+#codec = "h264_nvenc"
+
+
+# Lyrics download: 'download-lyrics'.
+[lyrics]
+
+# Seconds between HTTP requests.
+# Default: 1.5. Variable: APEXMUSIC_LYRICS_DELAY
+#delay = 1.5
+
+
+# Music generation: 'suno-gateway' and 'generate-music'. SUNO_COOKIE goes in .env.
+[suno]
+
+# Address of the gateway.
+# Default: http://localhost:<port>. Variable: SUNO_API_URL
+#api_url = "http://localhost:3000"
+
+# Local port of the gateway.
+# Default: 3000. Variable: APEXMUSIC_SUNO_PORT
+#port = 3000
+
+# Image started by 'suno-gateway'.
+# Default: gcui/suno-api:latest. Variable: SUNO_DOCKER_IMAGE
+#docker_image = "gcui/suno-api:latest"
+
+# Folder of the MP3 files of 'generate-music'.
+# Default: output/music in the current folder. Variable: APEXMUSIC_MUSIC_DIR
+#output = "~/apexmusic/output/music"
+
+
+# Upload: 'upload-youtube' and 'pipeline'.
+[youtube]
+
+# Who can see an uploaded video.
+# Values: public, unlisted, private
+# Default: public. Variable: APEXMUSIC_YOUTUBE_PRIVACY
+#privacy = "public"
+
+# Path of the OAuth client file downloaded from Google (never commit that file).
+# Default: client_secret.json in the current folder. Variable: YOUTUBE_CLIENT_SECRET
+#client_secret_file = "~/apexmusic/client_secret.json"
+
+
+# Defaults of 'pipeline'.
+[pipeline]
+
+# Theme of the song.
+# Default: dark metal journey. Variable: APEXMUSIC_PIPELINE_TOPIC
+#topic = "dark metal journey"
+
+# Style tags for Suno.
+# Default: dark metal, aggressive, atmospheric. Variable: APEXMUSIC_PIPELINE_STYLE
+#style = "dark metal, aggressive, atmospheric"
+
+# Language of the song.
+# Default: english. Variable: APEXMUSIC_PIPELINE_LANGUAGE
+#language = "english"
+
+# Folder of everything a run makes.
+# Default: output in the current folder. Variable: APEXMUSIC_PIPELINE_OUTPUT_DIR
+#output = "~/apexmusic/output"
+
+
+# Browser bots: 'bots'.
+[bots]
+
+# List of addresses, one per line.
+# Default: docs/bots.txt of the project. Variable: BOTS_FILE
+#urls_file = "~/apexmusic/bots.txt"

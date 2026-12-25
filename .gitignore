@@ -187,6 +187,7 @@ client_secret*.json
 .chromadb/
 /lyrics/
 /output/
+/apexmusic.toml
 
 # Claude Code: personal settings and local skills
 .claude/settings.local.json

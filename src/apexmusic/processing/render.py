@@ -16,7 +16,7 @@ import pyllmrouter
 from numpy.random import SeedSequence
 from PIL import Image
 
-from apexmusic import media
+from apexmusic import config, media
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +111,18 @@ def _image_settings() -> list[Any]:
     """
     names = sorted(name for name in os.environ if name.upper().endswith(("_IMAGE_PROVIDER", "_IMAGE_MODEL")))
     return [[(name, os.environ[name]) for name in names], asdict(pyllmrouter.load_config().image)]
+
+
+def _video_settings() -> list[Any]:
+    """Collect the settings that change what the video model generates.
+
+    Returns:
+        The settings that have a value, in one dictionary; nothing when all are left to the model.
+    """
+    names = ("variant", "frames", "steps", "guidance")
+    chosen = {name: config.value(f"video.{name}") for name in names}
+    chosen = {name: setting for name, setting in chosen.items() if setting is not None}
+    return [chosen] if chosen else []
 
 
 def _still_size(provider: str | None, size: tuple[int, int]) -> str:
@@ -340,7 +352,11 @@ class MusicVideoRenderer:
         video = (self._video or _default_video_generator()) if mode == "video" else None
         work = target.with_name(f"{target.stem}_clips")
         ends = [end for _, end in scenes]
-        generator = [video.model_id] if video else [self.image_provider, self.image_model, _image_settings()]
+        generator = (
+            [video.model_id, *_video_settings()]
+            if video
+            else [self.image_provider, self.image_model, _image_settings()]
+        )
         style = {"mode": mode, "generator": generator, "size": size, "fps": fps}
         shots = self._shots([p for p, _ in scenes], plan_frames(ends, total=duration, fps=fps), work, seed, style)
         shots = shots[:max_scenes]

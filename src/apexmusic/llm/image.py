@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any
 import pyllmrouter
 from PIL import Image, ImageOps
 
+from apexmusic import config
 from apexmusic.constants import DEFAULT_IMAGE_PROVIDER
 from apexmusic.media import encode_frames
 
@@ -549,7 +550,7 @@ class VideoGenerator(_LocalGenerator):
         enable_attention_slicing: bool = False,
         *,
         variant: str | None = None,
-        offload: str = "auto",
+        offload: str | None = None,
     ):
         """Initialize the VideoGenerator. The model is loaded on first use.
 
@@ -558,14 +559,17 @@ class VideoGenerator(_LocalGenerator):
             device: Device to run inference on ("cuda" or "cpu"); None uses CUDA when available
             dtype: Data type for inference; None is the model's recommended one on CUDA and float32 elsewhere
             enable_attention_slicing: Save memory at the cost of speed (it replaces PyTorch's own efficient attention)
-            variant: Weight files to download, e.g. "fp16", for repositories that offer several
+            variant: Weight files to download, e.g. "fp16", for repositories that offer several; None uses
+                APEXMUSIC_VIDEO_VARIANT
             offload: "none" keeps the whole model on the GPU, "model" only the component in use, "sequential" only
-                the layer in use (slow); "auto" chooses from the free GPU memory
+                the layer in use (slow); "auto" chooses from the free GPU memory; None uses APEXMUSIC_VIDEO_OFFLOAD,
+                then "auto"
 
         Raises:
             ValueError: If offload is unknown, or asks for offloading without a CUDA device
         """
         super().__init__(device)
+        offload = offload or config.value("video.offload")
         if offload not in OFFLOAD_MODES:
             raise ValueError(f"unknown offload mode {offload!r}: use {', '.join(OFFLOAD_MODES)}")
         if offload in {"model", "sequential"} and not self.device.startswith("cuda"):
@@ -573,7 +577,7 @@ class VideoGenerator(_LocalGenerator):
         self.model_id = model_id or os.environ.get("APEXMUSIC_VIDEO_MODEL", "").strip() or DEFAULT_VIDEO_MODEL
         self.dtype = dtype
         self.enable_attention_slicing = enable_attention_slicing
-        self.variant = variant
+        self.variant = variant or config.value("video.variant")
         self.offload = offload
         self._mode = "none"
         self._active: Any = None
@@ -831,9 +835,10 @@ class VideoGenerator(_LocalGenerator):
     ) -> list[Image.Image]:
         """Generate video frames with optional reference image.
 
-        Arguments left at None use the model's defaults; those its pipeline does not know are ignored, with a log line.
-        A reference image for a model that cannot use one, a missing one for a model that needs it, and a frame count
-        below 1 raise ValueError before the model is loaded.
+        Frames, steps and guidance left at None use APEXMUSIC_VIDEO_FRAMES, _STEPS and _GUIDANCE; what is still None
+        uses the model's defaults. Arguments its pipeline does not know are ignored, with a log line. A reference image
+        for a model that cannot use one, a missing one for a model that needs it, and a frame count below 1 raise
+        ValueError before the model is loaded.
 
         Args:
             prompt: Text description of the video to generate (ignored by image-only models)
@@ -850,6 +855,8 @@ class VideoGenerator(_LocalGenerator):
             List of PIL Image objects representing video frames; play them at :attr:`fps`
         """
         preset = self._preset
+        num_frames = config.value("video.frames") if num_frames is None else num_frames
+        guidance_scale = config.value("video.guidance") if guidance_scale is None else guidance_scale
         pipeline_class = self._class_for(with_reference=reference_image is not None)
         width, height = self._valid_size(width, height)
         picture = None if reference_image is None else _load_reference(reference_image)
@@ -862,7 +869,7 @@ class VideoGenerator(_LocalGenerator):
             "height": height,
             "width": width,
             preset.frames_argument: self._valid_frames(num_frames),
-            "num_inference_steps": num_inference_steps or preset.steps,
+            "num_inference_steps": num_inference_steps or config.value("video.steps") or preset.steps,
             "guidance_scale": preset.guidance if guidance_scale is None else guidance_scale,
             "decode_chunk_size": preset.decode_chunk_size,
             "generator": _generator(seed),

@@ -14,6 +14,8 @@ import importlib.metadata
 
 from dotenv import find_dotenv, load_dotenv
 
+from apexmusic import config
+
 try:  # noqa: RUF067
     __version__ = importlib.metadata.version("apexmusic")
 except importlib.metadata.PackageNotFoundError:  # run from a source tree (PYTHONPATH=src)
@@ -25,3 +27,8 @@ __email__ = "sonoriabr@gmail.com"
 # of the folder the command runs in.
 load_dotenv()  # noqa: RUF067
 load_dotenv(find_dotenv(usecwd=True))  # noqa: RUF067
+
+# Importing the router loads its own .env files. That must happen before apexmusic.toml fills the variables still unset.
+import pyllmrouter  # noqa: E402
+
+config.load()  # noqa: RUF067
