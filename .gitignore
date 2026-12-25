@@ -187,3 +187,7 @@ client_secret*.json
 .chromadb/
 /lyrics/
 /output/
+
+# Claude Code: personal settings and local skills
+.claude/settings.local.json
+.claude/skills/
