@@ -25,25 +25,34 @@ classifiers = [
 dependencies = [
     # CLI
     "typer>=0.12.0",
-    # ALL model access (chat and embeddings): Claude Agent SDK / API, Gemini API, Antigravity, Codex, Ollama, llama.cpp
-    "pyllmrouter[all]>=0.4.2",
+    "python-dotenv>=1.2",
+    "tqdm>=4.66",
+    # ALL model access (chat, embeddings, text-to-image): Claude Agent SDK / API, Gemini API, Antigravity, Codex, Ollama, llama.cpp
+    "pyllmrouter[all]>=0.4.7",
     # Image / video generation
     "diffusers>=0.36.0",
     "transformers>=5.2.0",
     "accelerate>=1.12.0",
     "torch>=2.10.0",
+    "torchvision>=0.25.0",
+    "numpy>=2.0",
+    "pillow>=10.0",
+    "sentencepiece>=0.2.0",
+    "ftfy>=6.2",
     # Vector DB + embeddings
     "chromadb>=0.5.0",
     # Lyrics scraping
     "requests>=2.32.0",
+    "urllib3>=2.0",
     "beautifulsoup4>=4.12.0",
     # YouTube upload
     "google-api-python-client>=2.140.0",
+    "google-auth>=2.30.0",
     "google-auth-httplib2>=0.2.0",
     "google-auth-oauthlib>=1.2.0",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=5.0",
@@ -54,21 +63,33 @@ dev = [
 [project.scripts]
 apexmusic = "apexmusic.__main__:main"
 
+# PyPI only ships CPU builds of torch for Windows, so uv takes the CUDA wheels from the PyTorch index.
+# This section is ignored by pip: see "Installation" in the README for the equivalent pip command.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu130", marker = "sys_platform == 'linux' or sys_platform == 'win32'" }]
+torchvision = [{ index = "pytorch-cu130", marker = "sys_platform == 'linux' or sys_platform == 'win32'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py", "*_test.py"]
-addopts = "-v --cov=src/apexmusic/llm --cov-fail-under=90"
+addopts = "-v -m 'not live' --strict-markers --cov=src/apexmusic/llm --cov-fail-under=90"
 usefixtures = ["_isolated_llm_environment"]
 markers = [
     "slow: marks tests as slow",
     "gpu: marks tests that require a CUDA-capable GPU",
+    "live: runs real models / ffmpeg on this machine (opt in with: pytest -m live --no-cov)",
 ]
 
 [tool.pyrefly]
 project-includes = [
-    "**/*.py*",
-    "**/*.ipynb",
+    "src/**/*.py",
+    "tests/**/*.py",
 ]

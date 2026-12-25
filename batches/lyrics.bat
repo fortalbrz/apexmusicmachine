@@ -1,3 +1,3 @@
 @echo off
-set PYTHONPATH=src;%PYTHONPATH%
-python -m apexmusic  --verbose lyrics %1 --backend claude
+REM Usage: lyrics.bat "topic" [options of "apexmusic lyrics"]
+uv run --project "%~dp0.." apexmusic --verbose lyrics --backend claude %*

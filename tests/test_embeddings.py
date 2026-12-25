@@ -8,9 +8,10 @@ from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 from pyllmrouter import BaseEmbedder, LLMError, Provider, ProviderStatus, detect_embedding_provider
 from pyllmrouter.errors import ProviderUnavailableError
-from pyllmrouter.providers import GeminiEmbedder, OllamaEmbedder
+from pyllmrouter.providers import GeminiEmbedder, LlamaCppEmbedder, OllamaEmbedder
 from typer.testing import CliRunner
 
 from apexmusic import __main__ as cli
@@ -128,6 +129,52 @@ class TestCreateAppEmbedder:
         with patch.object(OllamaEmbedder, "check_available", classmethod(fake_check)):
             detect_embedding_provider(order=["ollama"], default_models=APEX_DEFAULT_EMBEDDING_MODELS)
         assert seen == [DEFAULT_OLLAMA_EMBEDDING]
+
+    def test_auto_detection_looks_for_the_requested_model(self):
+        """Only the requested model is pulled: the application default must not be what is probed."""
+
+        def fake_check(cls, model=None):
+            return ProviderStatus(Provider.OLLAMA, model == "nomic-embed-text", "stub")
+
+        def fake_down(cls, model=None):
+            return ProviderStatus(Provider.LLAMACPP, False, "down")
+
+        with (
+            patch.object(OllamaEmbedder, "check_available", classmethod(fake_check)),
+            patch.object(LlamaCppEmbedder, "check_available", classmethod(fake_down)),
+        ):
+            embedder = create_app_embedder(None, "nomic-embed-text")
+        assert (embedder.provider, embedder.model) == (Provider.OLLAMA, "nomic-embed-text")
+
+
+class TestLlamaCppModelName:
+    """llama-server embeds with whatever file it has loaded, so the index must be named after that file."""
+
+    def _served(self, *ids: str) -> MagicMock:
+        return MagicMock(**{"json.return_value": {"data": [{"id": i} for i in ids]}})
+
+    def test_the_served_model_names_the_embedding_space(self, monkeypatch):
+        monkeypatch.setenv("LLAMACPP_EMBED_SERVER", "http://box:8081")
+        with patch("requests.get", return_value=self._served("bge-m3.gguf")) as get:
+            embedder = create_app_embedder("llamacpp")
+        assert get.call_args.args == ("http://box:8081/v1/models",)
+        assert embedder.signature == "llamacpp:bge-m3.gguf"
+
+    def test_a_chosen_model_is_not_looked_up(self, monkeypatch):
+        with patch("requests.get", side_effect=AssertionError("must not ask")):
+            assert create_app_embedder("llamacpp", "mine").model == "mine"
+            monkeypatch.setenv("LLAMACPP_EMBED_MODEL", "from-env")
+            assert create_app_embedder("llamacpp").model == "from-env"
+
+    def test_an_unknown_model_keeps_the_generic_name_and_warns(self, monkeypatch, caplog):
+        monkeypatch.setenv("LLAMACPP_API_KEY", "SECRETKEY")
+        answers = [requests.ConnectionError("down"), self._served(), self._served("a", "b")]
+        for answer in answers:
+            caplog.clear()
+            with patch("requests.get", side_effect=[answer]):
+                assert create_app_embedder("llamacpp").model == "default"
+            assert "--embedding-model" in caplog.text
+            assert "SECRETKEY" not in caplog.text
 
 
 class TestCollectionName:
@@ -310,7 +357,8 @@ class TestCliEmbeddingOptions:
     def test_handlers_pass_the_options_to_the_engine(self):
         with patch("apexmusic.processing.inference.LyricInferenceEngine", autospec=True) as engine_cls:
             engine_cls.return_value._collection = MagicMock()
-            engine_cls.return_value._collection.count.return_value = 0
+            engine_cls.return_value._collection.count.return_value = 1
+            engine_cls.return_value.generate.return_value = "la la"
             cli._handle_infer_lyrics(
                 topic="t",
                 lyrics_dir="l",
@@ -326,30 +374,19 @@ class TestCliEmbeddingOptions:
         )
 
     def test_the_pipeline_lyric_step_honours_the_global_llm_and_embedding_options(self, monkeypatch, tmp_path):
-        monkeypatch.setattr(
-            cli,
-            "_state",
-            cli._State(provider="gemini", model="g1", embedding_provider="ollama", embedding_model="nomic-embed-text"),
-        )
+        monkeypatch.setattr(cli, "_state", cli._State())
+        monkeypatch.setattr(cli, "_require_tools", lambda *_names: None)
         seen = {}
 
-        def fake_infer(**kwargs):
+        def stop_here(**kwargs):
             seen.update(kwargs)
-            Path(kwargs["output_file"]).write_text("[Verse]\nla la", encoding="utf-8")
-            return 0
+            raise RuntimeError("stop")
 
-        monkeypatch.setattr(cli, "_handle_infer_lyrics", fake_infer)
-        monkeypatch.setattr(cli, "_handle_generate_music", lambda **_k: 1)  # stop after step 3
-        cli._handle_pipeline(
-            band="B",
-            topic="t",
-            style="s",
-            output_dir=str(tmp_path),
-            privacy="private",
-            lyrics_dir=str(tmp_path / "lyrics"),
-            skip_download=True,
-            skip_upload=True,
-        )
+        monkeypatch.setattr(cli, "_generate_lyrics", stop_here)
+        options = ["--provider", "gemini", "--model", "g1"]
+        options += ["--embedding-provider", "ollama", "--embedding-model", "nomic-embed-text"]
+        command = ["pipeline", "B", "--skip-download", "--skip-upload", "-o", str(tmp_path)]
+        assert CliRunner().invoke(cli.app, [*options, *command]).exit_code == 1
         assert seen["backend"] == "gemini"
         assert seen["model"] == "g1"
         assert seen["embedding_provider"] == "ollama"
@@ -397,22 +434,22 @@ class TestProvidersCommandShowsEmbeddings:
             assert CliRunner().invoke(cli.app, ["providers"]).exit_code == 0  # chat available
             assert CliRunner().invoke(cli.app, ["providers", "--embeddings"]).exit_code == 1
 
-    def test_the_system_test_reports_the_embedding_providers(self, caplog):
+    def test_the_system_test_reports_the_embedding_providers(self, capsys):
         _chat, embed = self._statuses()
         with (
             patch("pyllmrouter.probe_providers", return_value=[ProviderStatus(Provider.ANTHROPIC, True, "k")]),
             patch("pyllmrouter.probe_embedders", return_value=embed),
-            caplog.at_level("INFO"),
+            patch("torch.cuda.is_available", return_value=False),
         ):
             assert cli._handle_test() == 0
-        assert "Embedding provider" in caplog.text
+        assert "OK embedding provider gemini: key set" in capsys.readouterr().out
 
     def test_the_system_test_flags_missing_embeddings(self, caplog):
         none = [ProviderStatus(Provider.OLLAMA, False, "down")]
         with (
             patch("pyllmrouter.probe_providers", return_value=[ProviderStatus(Provider.ANTHROPIC, True, "k")]),
             patch("pyllmrouter.probe_embedders", return_value=none),
-            caplog.at_level("INFO"),
+            patch("torch.cuda.is_available", return_value=False),
         ):
             cli._handle_test()
         assert "No embedding provider available" in caplog.text

@@ -91,8 +91,8 @@ class TestHandleNewLyricsData(unittest.TestCase):
     def test_title_with_windows_illegal_characters(self):
         self.assertEqual(self._written_names('Why? Who: "Me" <3 a/b'), ["Why_Who_Me_3_ab.json"])
 
-    def test_empty_title_falls_back_to_sample(self):
-        self.assertEqual(self._written_names(""), ["sample.json"])
+    def test_empty_title_falls_back_to_the_topic(self):
+        self.assertEqual(self._written_names(""), ["t.json"])
 
     def test_missing_output_directory_is_created(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -127,7 +127,9 @@ class TestCartoonCommand(unittest.TestCase):
         with patch("apexmusic.__main__._handle_cartoonize", return_value=0) as handler:
             result = CliRunner().invoke(app, ["cartoon", "-i", "in.mp4", "-o", "out.mp4", "--optical_flow"])
         self.assertEqual(result.exit_code, 0, result.output)
-        handler.assert_called_once_with(input_path="in.mp4", output_path="out.mp4", optical_flow=True)
+        handler.assert_called_once_with(
+            input_path="in.mp4", output_path="out.mp4", optical_flow=True, batch_size=8, codec="h264_nvenc"
+        )
 
 
 if __name__ == "__main__":

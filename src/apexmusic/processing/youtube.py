@@ -9,6 +9,7 @@ Required files / env vars:
 
 import logging
 import os
+import re
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -16,7 +17,8 @@ logger = logging.getLogger(__name__)
 _CLIENT_SECRET = os.environ.get("YOUTUBE_CLIENT_SECRET", "client_secret.json")
 _TOKEN_FILE = ".youtube_token.json"
 _SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
-_UPLOAD_CHUNK = 256 * 1024  # 256 KB
+_UPLOAD_CHUNK = 8 * 1024 * 1024  # 8 MiB; must be a multiple of 256 KiB
+_CHUNK_RETRIES = 5
 
 
 class YouTubeUploader:
@@ -56,6 +58,8 @@ class YouTubeUploader:
     ) -> str | None:
         """Upload *video_path* to YouTube.
 
+        ``<`` and ``>`` are removed from the title and the description: YouTube does not allow them.
+
         Args:
             video_path: Local path to the video file.
             title: Video title (max 100 chars).
@@ -65,21 +69,27 @@ class YouTubeUploader:
             privacy: ``"public"``, ``"unlisted"``, or ``"private"``.
 
         Returns:
-            YouTube video ID on success, ``None`` on failure.
+            YouTube video ID on success, ``None`` on failure (the reason is logged).
         """
+        if not Path(video_path).is_file():
+            logger.error("Video file not found: %s", video_path)
+            return None
         if not self._youtube and not self._authenticate():
             return None
 
         body = {
             "snippet": {
-                "title": title[:100],
-                "description": description,
+                "title": re.sub(r"[<>]", "", title)[:100],
+                "description": re.sub(r"[<>]", "", description),
                 "tags": tags or [],
                 "categoryId": category_id,
             },
             "status": {"privacyStatus": privacy},
         }
 
+        import httplib2
+        from google.auth.exceptions import GoogleAuthError
+        from googleapiclient.errors import HttpError
         from googleapiclient.http import MediaFileUpload
 
         media = MediaFileUpload(
@@ -101,11 +111,17 @@ class YouTubeUploader:
 
         logger.info("Uploading '%s' to YouTube…", title)
         response = None
-        while response is None:
-            status, response = request.next_chunk()
-            if status:
-                pct = int(status.progress() * 100)
-                logger.info("Upload progress: %d%%", pct)
+        try:
+            while response is None:
+                status, response = request.next_chunk(num_retries=_CHUNK_RETRIES)
+                if status:
+                    logger.info("Upload progress: %d%%", int(status.progress() * 100))
+        except HttpError as exc:  # its own text contains the private address of the upload session
+            logger.warning("YouTube rejected the upload (HTTP %s): %s", exc.status_code, exc.reason)
+            return None
+        except (OSError, httplib2.HttpLib2Error, GoogleAuthError) as exc:
+            logger.warning("Upload interrupted: %s", exc)
+            return None
 
         video_id: str = response.get("id", "")
         if video_id:
@@ -119,7 +135,12 @@ class YouTubeUploader:
     # ------------------------------------------------------------------
 
     def _authenticate(self) -> bool:
-        """Run OAuth 2.0 flow and build the YouTube API client."""
+        """Build the YouTube API client from the cached token, or from a new browser login.
+
+        Returns:
+            ``False`` when no login is possible (the reason is logged).
+        """
+        from google.auth.exceptions import RefreshError, TransportError
         from google.auth.transport.requests import Request
         from google.oauth2.credentials import Credentials
         from google_auth_oauthlib.flow import InstalledAppFlow
@@ -129,12 +150,23 @@ class YouTubeUploader:
         token_path = Path(self.token_file)
 
         if token_path.exists():
-            creds = Credentials.from_authorized_user_file(str(token_path), _SCOPES)
+            try:
+                creds = Credentials.from_authorized_user_file(str(token_path), _SCOPES)
+            except (ValueError, AttributeError) as exc:  # empty, damaged or not a token
+                logger.warning("Ignoring the unreadable OAuth token %s: %s", token_path, exc)
 
         if not creds or not creds.valid:
             if creds and creds.expired and creds.refresh_token:
-                creds.refresh(Request())
-            else:
+                try:
+                    creds.refresh(Request())
+                except RefreshError as exc:
+                    logger.warning("The saved YouTube login is no longer valid, please log in again: %s", exc)
+                    creds = None
+                except TransportError as exc:
+                    logger.warning("Cannot reach Google to renew the YouTube login: %s", exc)
+                    return False
+
+            if not creds or not creds.valid:
                 secret = Path(self.client_secret_file)
                 if not secret.exists():
                     logger.error(
