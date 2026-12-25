@@ -1,13 +1,18 @@
 # §9 Testing
 
 - **Runner**: `uv run pytest` (config in [`pyproject.toml`](../../pyproject.toml)).
-- **Async**: `anyio` only — never raw `asyncio`.
-- **Coverage**: ≥ 90 % overall (enforced by `--cov-fail-under=90`); 100 % for mathematical/financial routines.
-- **Property-based**: `hypothesis` for numerical edge cases.
+- **Offline by default**: `tests/` (without `tests/live`) uses fakes, tiny random `diffusers` pipelines on the CPU and real
+  FFmpeg on tiny synthetic clips. No network, no GPU, no credentials, no model downloads.
+- **Isolation**: `tests/conftest.py` removes the LLM, image, Suno, YouTube and `APEXMUSIC_*` variables and points
+  `LLMROUTER_HOME` / `LLMROUTER_CONFIG` at a temporary folder. Use `monkeypatch.setenv` for the variables a test needs;
+  never `patch.dict(..., clear=True)`, which also wipes these.
+- **Coverage**: ≥ 90 % of `src/apexmusic/llm` (enforced by `--cov-fail-under=90`). The gate also fails a run of a single
+  file: add `--no-cov` there.
+- **Markers** are strict: `live`, `gpu`, `slow`. `live` tests are deselected unless asked for.
 
 ## 9.1 Required test categories
 
-Every quantitative module needs tests across:
+Every quantitative module needs tests across these categories (§9.1 and §9.2 apply when one is added; the package has none today):
 
 | Category | Tests |
 |---|---|
@@ -47,8 +52,24 @@ def test_cpu_gpu_parity() -> None: ...
 
 ```
 tests/
-├── conftest.py
-├── unit/             numerical/         regression/
-├── property/         resilience/        concurrency/
-└── gpu/
+├── conftest.py          # isolation from the developer's environment
+├── test_*.py            # command line, media, LLM layer, image / video generation, music video director
+├── processing/          # one file per module of apexmusic.processing
+└── live/                # real models on this machine (marker: live)
 ```
+
+## 9.4 Live tests
+
+```bash
+uv run pytest -m live --no-cov -s
+```
+
+They download real weights (several GB on the first run), need a CUDA GPU and FFmpeg, and check the finished files: size,
+length, frame rate, soundtrack, that there is a picture and that it moves. A test **skips**, with the reason, when the GPU,
+free GPU memory, FFmpeg or the weights are missing; look at the skips before calling a run successful.
+
+| Variable | Effect |
+|---|---|
+| `APEXMUSIC_LIVE_OUTPUT` | keep the results in this folder (default: a temporary one) |
+| `APEXMUSIC_LIVE_VIDEO_MODEL`, `APEXMUSIC_LIVE_IMAGE_TO_VIDEO_MODEL` | other video models |
+| `DIFFUSERS_IMAGE_MODEL` | another text-to-image model; the default, SDXL Turbo, needs about 7 GiB of free GPU memory |
