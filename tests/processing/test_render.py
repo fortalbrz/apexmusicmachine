@@ -349,6 +349,16 @@ def test_kept_clips_are_reused_only_for_the_same_settings(tmp_path: Path, change
     assert len(video.calls) == (1 if plan["scenes"][0]["kling_prompt"] == "new" else 3)
 
 
+def test_kept_clips_are_not_reused_after_a_video_setting_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _render(tmp_path / "v.mp4", FakeVideo(), keep_clips=True)
+    monkeypatch.setenv("APEXMUSIC_VIDEO_STEPS", "5")
+    video = FakeVideo()
+    _render(tmp_path / "v.mp4", video, keep_clips=True)
+    assert len(video.calls) == 3
+
+
 def test_clip_that_cannot_be_deleted_does_not_fail_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     unlink = Path.unlink
 

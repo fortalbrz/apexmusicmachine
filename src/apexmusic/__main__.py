@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Annotated, Any, NoReturn
 
 import typer
 
+from apexmusic import config
 from apexmusic.common import parse_duration, parse_size, safe_filename as _safe_filename
 from apexmusic.constants import (
     DEFAULT_OUTPUT_DIR,
@@ -61,6 +62,14 @@ class _RenderMode(Enum):
 
     VIDEO = "video"
     STILLS = "stills"
+
+
+class _ConfigAction(Enum):
+    """What 'config' does."""
+
+    SHOW = "show"
+    INIT = "init"
+    PATH = "path"
 
 
 # ---------------------------------------------------------------------------
@@ -195,6 +204,8 @@ def _run(handler: Callable[..., int], **options: Any) -> NoReturn:
         Exit: Always; with code 1 after an expected failure. Programming errors keep their traceback.
     """
     try:
+        if handler is not _handle_config:  # that one shows a bad file
+            config.check()
         code = handler(**options)
     except (typer.Exit, typer.Abort):  # RuntimeErrors too
         raise
@@ -801,7 +812,7 @@ def _handle_generate_video(
         raise ValueError(f"{audio} has no audio stream")
     target.parent.mkdir(parents=True, exist_ok=True)
 
-    with VideoGenerator(model or None, variant=variant or None, offload=offload) as generator:
+    with VideoGenerator(model or None, variant=variant or None, offload=offload or None) as generator:
         pictures = generator.generate(
             prompt,
             reference_image=image or None,
@@ -885,6 +896,38 @@ def _handle_render(
         max_scenes=max_scenes,
         keep_clips=keep_clips,
     )
+    return 0
+
+
+def _handle_config(action: str) -> int:
+    """Show or create the configuration file.
+
+    Args:
+        action: ``show``, ``init`` or ``path``.
+
+    Returns:
+        Exit code.
+    """
+    if action == "init":
+        target = Path(config.FILE_NAME).absolute()
+        with target.open("x", encoding="utf-8", newline="\n") as file:  # never replaces a file
+            file.write(config.example_text())
+        typer.echo(f"Created {target}: remove the # of the lines you want to change.")
+        return 0
+    path = config.loaded().path
+    if action == "path":
+        typer.echo(path or f"no {config.FILE_NAME} found ('apexmusic config init' creates one)")
+        config.check()
+        return 0
+    typer.echo(f"Configuration file: {path or 'none'}")
+    config.check()
+    rows = config.describe()
+    width = max(len(key) for key, _, _ in rows)
+    for key, text, origin in rows:
+        typer.echo(f"{key:<{width}}  {text}  [{origin}]")
+    typer.echo("\nSecrets (environment or .env):")
+    for name in config.SECRETS:
+        typer.echo(f"{name:<{width}}  {'set' if os.environ.get(name, '').strip() else 'not set'}")
     return 0
 
 
@@ -1592,7 +1635,12 @@ def image_cmd(
     model: Annotated[
         str, typer.Option("--model", help="Image model of the backend (not the LLM of the global --model)")
     ] = "",
-    size: Annotated[str, typer.Option("--size", help="WIDTHxHEIGHT, e.g. 768x512 (multiples of 8 for diffusers)")] = "",
+    size: Annotated[
+        str,
+        typer.Option(
+            "--size", envvar="APEXMUSIC_IMAGE_SIZE", help="WIDTHxHEIGHT, e.g. 768x512 (multiples of 8 for diffusers)"
+        ),
+    ] = "",
     seed: Annotated[int | None, typer.Option("--seed", min=0, help="Repeatable result (diffusers only)")] = None,
     reference: Annotated[
         list[str] | None,
@@ -1637,20 +1685,36 @@ def generate_video_cmd(
             ),
         ),
     ] = "",
-    variant: Annotated[str, typer.Option("--variant", help="Weight files of the model, e.g. fp16")] = "",
-    size: Annotated[str, typer.Option("--size", help="WIDTHxHEIGHT (default: that of the model)")] = "",
-    frames: Annotated[int | None, typer.Option("--frames", min=1, help="Number of frames")] = None,
-    fps: Annotated[float | None, typer.Option("--fps", min=1, help="Frame rate (default: that of the model)")] = None,
-    steps: Annotated[int | None, typer.Option("--steps", min=1, help="Denoising steps: more is slower")] = None,
+    variant: Annotated[
+        str, typer.Option("--variant", help="Weight files of the model, e.g. fp16 (default: APEXMUSIC_VIDEO_VARIANT)")
+    ] = "",
+    size: Annotated[
+        str, typer.Option("--size", envvar="APEXMUSIC_VIDEO_SIZE", help="WIDTHxHEIGHT (default: that of the model)")
+    ] = "",
+    frames: Annotated[
+        int | None, typer.Option("--frames", min=1, help="Number of frames (default: APEXMUSIC_VIDEO_FRAMES)")
+    ] = None,
+    fps: Annotated[
+        float | None,
+        typer.Option("--fps", min=1, envvar="APEXMUSIC_VIDEO_FPS", help="Frame rate (default: that of the model)"),
+    ] = None,
+    steps: Annotated[
+        int | None,
+        typer.Option("--steps", min=1, help="Denoising steps: more is slower (default: APEXMUSIC_VIDEO_STEPS)"),
+    ] = None,
     guidance: Annotated[
-        float | None, typer.Option("--guidance", min=0, help="How closely to follow the prompt")
+        float | None,
+        typer.Option("--guidance", min=0, help="How closely to follow the prompt (default: APEXMUSIC_VIDEO_GUIDANCE)"),
     ] = None,
     seed: Annotated[int | None, typer.Option("--seed", min=0, help="Repeatable result")] = None,
     audio: Annotated[str, typer.Option("--audio", help="Soundtrack; it is cut to the length of the clip")] = "",
     offload: Annotated[
         str,
-        typer.Option("--offload", help="GPU memory: auto | none | model | sequential (needs least, slowest)"),
-    ] = "auto",
+        typer.Option(
+            "--offload",
+            help="GPU memory: auto | none | model | sequential (slowest). Default: APEXMUSIC_VIDEO_OFFLOAD",
+        ),
+    ] = "",
 ) -> None:
     """Generate a short clip from a text or a picture with a local video model."""
     _run(
@@ -1684,19 +1748,27 @@ def render_cmd(
         _RenderMode,
         typer.Option(
             "--mode",
+            envvar="APEXMUSIC_RENDER_MODE",
             help=(
                 "video = moving clips (model: APEXMUSIC_VIDEO_MODEL); "
                 "stills = slow zoom into one picture per scene (backend: LLMROUTER_IMAGE_PROVIDER)"
             ),
         ),
     ] = _RenderMode.VIDEO,
-    size: Annotated[str, typer.Option("--size", help="WIDTHxHEIGHT, both even")] = "832x480",
-    fps: Annotated[int, typer.Option("--fps", min=1, help="Frame rate")] = 16,
+    size: Annotated[
+        str, typer.Option("--size", envvar="APEXMUSIC_RENDER_SIZE", help="WIDTHxHEIGHT, both even")
+    ] = "832x480",
+    fps: Annotated[int, typer.Option("--fps", min=1, envvar="APEXMUSIC_RENDER_FPS", help="Frame rate")] = 16,
     seed: Annotated[int | None, typer.Option("--seed", min=0, help="Repeatable result")] = None,
     max_scenes: Annotated[
         int | None, typer.Option("--max-scenes", min=1, help="Render only the first scenes (a preview)")
     ] = None,
-    keep_clips: Annotated[bool, typer.Option("--keep-clips", help="Keep the clip of every scene")] = False,
+    keep_clips: Annotated[
+        bool,
+        typer.Option(
+            "--keep-clips/--no-keep-clips", envvar="APEXMUSIC_RENDER_KEEP_CLIPS", help="Keep the clip of every scene"
+        ),
+    ] = False,
 ) -> None:
     """Render a video plan to an MP4 with the song as its soundtrack.
 
@@ -1717,12 +1789,23 @@ def render_cmd(
     )
 
 
+@app.command("config")
+def config_cmd(
+    action: Annotated[_ConfigAction, typer.Argument(help="show | init | path")] = _ConfigAction.SHOW,
+) -> None:
+    """Show the settings in use and their origin, or create an apexmusic.toml to edit.
+
+    show lists every setting; init writes a commented apexmusic.toml in the current folder; path prints the file in use.
+    """
+    _run(_handle_config, action=action.value)
+
+
 @app.command()
 def bots(
     urls_file: Annotated[str, typer.Option("--urls-file", "-u", help="Override path to URL list")] = "",
 ) -> None:
     """Run browser bots to visit music streaming URLs."""
-    raise typer.Exit(code=_handle_bots(verbose=_state.verbose, urls_file=urls_file))
+    _run(_handle_bots, verbose=_state.verbose, urls_file=urls_file)
 
 
 @app.command()
@@ -1735,7 +1818,9 @@ def test() -> None:
 def download_lyrics_cmd(
     band: Annotated[str, typer.Argument(help="Band or artist name")],
     output_dir: Annotated[str, typer.Option("--output-dir", "-o", help="Output directory")] = DEFAULT_SAMPLE_LYRICS_DIR,
-    delay: Annotated[float, typer.Option("--delay", help="Seconds between HTTP requests")] = 1.5,
+    delay: Annotated[
+        float, typer.Option("--delay", envvar="APEXMUSIC_LYRICS_DELAY", help="Seconds between HTTP requests")
+    ] = 1.5,
 ) -> None:
     """Download all lyrics for a band and save as markdown files.
 
@@ -1841,7 +1926,7 @@ def new_lyrics_cmd(
 @app.command("suno-gateway")
 def suno_gateway_cmd(
     action: Annotated[str, typer.Argument(help="start | stop | status")] = "start",
-    port: Annotated[int, typer.Option("--port", help="Host port for the gateway")] = 3000,
+    port: Annotated[int, typer.Option("--port", envvar="APEXMUSIC_SUNO_PORT", help="Host port for the gateway")] = 3000,
 ) -> None:
     """Manage the Suno AI music-generation Docker gateway.
 
@@ -1856,7 +1941,9 @@ def generate_music_cmd(
     lyrics_file: Annotated[str, typer.Option("--lyrics-file", "-l", help="Lyrics file to embed")] = "",
     title: Annotated[str, typer.Option("--title", "-t", help="Song title")] = "Generated Song",
     style: Annotated[str, typer.Option("--style", "-s", help="Suno style tags (comma-separated)")] = "",
-    output_dir: Annotated[str, typer.Option("--output-dir", "-o", help="Directory for MP3 files")] = "output/music",
+    output_dir: Annotated[
+        str, typer.Option("--output-dir", "-o", envvar="APEXMUSIC_MUSIC_DIR", help="Directory for MP3 files")
+    ] = "output/music",
     api_url: Annotated[str, typer.Option("--api-url", help="Suno gateway URL override")] = "",
 ) -> None:
     """Generate a music track via the Suno Docker gateway.
@@ -1879,13 +1966,30 @@ def cartoonize_video_cmd(
     input_file: Annotated[str, typer.Option("--input", "-i", help="Input video")],
     output_file: Annotated[str, typer.Option("--output", "-o", help="Output video: .mp4, .mov or .mkv")],
     optical_flow: Annotated[
-        bool, typer.Option("--optical_flow", "--optical-flow", help="Use optical flow to reduce flicker (slower)")
+        bool,
+        typer.Option(
+            "--optical_flow/--no-optical_flow",
+            "--optical-flow/--no-optical-flow",
+            envvar="APEXMUSIC_CARTOON_OPTICAL_FLOW",
+            help="Use optical flow to reduce flicker (slower)",
+        ),
     ] = False,
     batch_size: Annotated[
-        int, typer.Option("--batch-size", min=1, help="Frames processed at once; reduced when GPU memory runs out")
+        int,
+        typer.Option(
+            "--batch-size",
+            min=1,
+            envvar="APEXMUSIC_CARTOON_BATCH_SIZE",
+            help="Frames processed at once; reduced when GPU memory runs out",
+        ),
     ] = 8,
     codec: Annotated[
-        str, typer.Option("--codec", help="Encoder: h264_nvenc | hevc_nvenc | av1_nvenc | libx264 | libx265")
+        str,
+        typer.Option(
+            "--codec",
+            envvar="APEXMUSIC_CARTOON_CODEC",
+            help="Encoder: h264_nvenc | hevc_nvenc | av1_nvenc | libx264 | libx265",
+        ),
     ] = "h264_nvenc",
 ) -> None:
     """Convert a video to a cartoon (needs an NVIDIA GPU)."""
@@ -1905,7 +2009,9 @@ def upload_youtube_cmd(
     title: Annotated[str, typer.Option("--title", "-t", help="Video title (defaults to filename)")] = "",
     description: Annotated[str, typer.Option("--description", "-d", help="Video description")] = "",
     tags: Annotated[str, typer.Option("--tags", help="Comma-separated keyword tags")] = "",
-    privacy: Annotated[_Privacy, typer.Option("--privacy", help="Who can see the video")] = _Privacy.PUBLIC,
+    privacy: Annotated[
+        _Privacy, typer.Option("--privacy", envvar="APEXMUSIC_YOUTUBE_PRIVACY", help="Who can see the video")
+    ] = _Privacy.PUBLIC,
     oauth_file: Annotated[
         str,
         typer.Option("--oauth-file", envvar="YOUTUBE_CLIENT_SECRET", help="Path to OAuth client secret JSON"),
@@ -1930,17 +2036,34 @@ def upload_youtube_cmd(
 @app.command()
 def pipeline(
     band: Annotated[str, typer.Argument(help="Band name whose lyrics are the style source")],
-    topic: Annotated[str, typer.Option("--topic", help="Theme for the generated song")] = "dark metal journey",
-    style: Annotated[str, typer.Option("--style", help="Suno style tags")] = "dark metal, aggressive, atmospheric",
-    output_dir: Annotated[str, typer.Option("--output-dir", "-o", help="Base output directory")] = "output",
-    privacy: Annotated[_Privacy, typer.Option("--privacy", help="YouTube privacy setting")] = _Privacy.PUBLIC,
+    topic: Annotated[
+        str, typer.Option("--topic", envvar="APEXMUSIC_PIPELINE_TOPIC", help="Theme for the generated song")
+    ] = "dark metal journey",
+    style: Annotated[
+        str, typer.Option("--style", envvar="APEXMUSIC_PIPELINE_STYLE", help="Suno style tags")
+    ] = "dark metal, aggressive, atmospheric",
+    output_dir: Annotated[
+        str, typer.Option("--output-dir", "-o", envvar="APEXMUSIC_PIPELINE_OUTPUT_DIR", help="Base output directory")
+    ] = "output",
+    privacy: Annotated[
+        _Privacy, typer.Option("--privacy", envvar="APEXMUSIC_YOUTUBE_PRIVACY", help="YouTube privacy setting")
+    ] = _Privacy.PUBLIC,
     lyrics_dir: Annotated[
         str, typer.Option("--lyrics-dir", help="Directory with indexed lyrics")
     ] = DEFAULT_SAMPLE_LYRICS_DIR,
-    language: Annotated[str, typer.Option("--language", help="Language of the song, for the video plan")] = "english",
+    language: Annotated[
+        str,
+        typer.Option(
+            "--language", envvar="APEXMUSIC_PIPELINE_LANGUAGE", help="Language of the song, for the video plan"
+        ),
+    ] = "english",
     render_mode: Annotated[
         _RenderMode,
-        typer.Option("--render-mode", help="video = moving clips; stills = one picture per scene (much faster)"),
+        typer.Option(
+            "--render-mode",
+            envvar="APEXMUSIC_RENDER_MODE",
+            help="video = moving clips; stills = one picture per scene (much faster)",
+        ),
     ] = _RenderMode.VIDEO,
     skip_download: Annotated[bool, typer.Option("--skip-download", help="Skip lyrics download")] = False,
     skip_render: Annotated[

@@ -10,16 +10,17 @@
 | Video stylisation | `torch.hub` AnimeGAN, `torchvision` RAFT (`processing/cartoonizer.py`) |
 | Encoding, joining, probing | FFmpeg / FFprobe through `apexmusic.media` (the cartoonizer streams frames through its own FFmpeg processes) |
 | HTTP | `requests` (lyrics, Suno gateway), Google API client (YouTube) |
-| Shared state / settings | frozen `dataclasses`; environment variables, read when they are needed |
+| Shared state / settings | frozen `dataclasses`; `apexmusic.config`: environment variables, read when they are needed; `apexmusic.toml` fills those not set. A new setting is one entry in `SETTINGS` |
 | Logging | stdlib `logging` |
 
 File layout (keep file count minimal; new files only past ~300 lines or a clearly distinct responsibility):
 
 ```
 src/apexmusic/
-├── __init__.py       # version, .env loading
+├── __init__.py       # version, loading of .env and apexmusic.toml
 ├── __main__.py       # Typer CLI
 ├── common.py         # safe_filename, parse_duration, parse_size
+├── config.py         # settings: apexmusic.toml, environment variables
 ├── constants.py      # default models and folders
 ├── media.py          # FFmpeg / FFprobe helpers, MediaError
 ├── llm/              # everything that calls a model: chat, embeddings, image (+ video), musicvideo (director)

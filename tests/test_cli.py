@@ -692,7 +692,7 @@ def test_generate_video(video_model: MagicMock, tmp_path: Path) -> None:
 @needs_ffmpeg
 def test_generate_video_defaults_are_those_of_the_model(video_model: MagicMock, tmp_path: Path) -> None:
     assert run("--model", "sonnet", "generate-video", "waves", "-o", tmp_path / "a.mp4").exit_code == 0
-    video_model.assert_called_once_with(None, variant=None, offload="auto")
+    video_model.assert_called_once_with(None, variant=None, offload=None)
     assert set(video_model.instance.generate.call_args.kwargs.values()) == {None}
 
 
