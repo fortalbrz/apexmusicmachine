@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -225,6 +226,67 @@ class BrowserBot:
         except Exception as e:
             logger.warning("[Selenium] Error controlling YouTube: %s", e)
 
+    def _play_in_selenium(self, driver: Any, url: str, instance_id: int) -> None:
+        """Open the URL in a Selenium browser, start playback, and keep it open until it is closed externally.
+
+        Args:
+            driver: The Selenium WebDriver.
+            url (str): The URL to navigate to.
+            instance_id (int): ID for tracking this instance.
+        """
+        driver.get(url)
+
+        # Wait for page to load
+        time.sleep(3)
+
+        # Minimize window if configured
+        if self.minimize_windows:
+            try:
+                driver.minimize_window()
+            except Exception as e:
+                logger.warning("[Selenium] Could not minimize window: %s", e)
+
+        if url.startswith("https://youtu.be/"):
+            url_nav = url.replace("https://youtu.be/", "https://www.youtube.com/watch?v=")
+        else:
+            url_nav = url
+
+        # Handle YouTube videos
+        if "youtube.com" in url_nav:
+            self._handle_youtube_controls(driver)
+
+        # Handle Spotify music
+        elif "spotify.com" in url:
+            try:
+                # Try to click play button
+                driver.execute_script("""
+                    const playBtn = document.querySelector('[data-testid="play"]') ||
+                                   document.querySelector('button[aria-label="Play"]') ||
+                                   document.querySelector('[data-testid="playerPlayPauseButton"]');
+                    if (playBtn) playBtn.click();
+                """)
+                time.sleep(1)
+                # Set volume to 0 (mute)
+                driver.execute_script("""
+                    const volumeSlider = document.querySelector(
+                        '[data-testid="volume-slider"]'
+                    );
+                    if (volumeSlider) {
+                        volumeSlider.value = 0;
+                        volumeSlider.dispatchEvent(new Event('input', { bubbles: true }));
+                        volumeSlider.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                """)
+                logger.info("[Selenium] Spotify playback started (muted)")
+                time.sleep(0.5)
+            except Exception as e:
+                logger.warning("[Selenium] Error controlling Spotify: %s", e)
+
+        logger.info("[Selenium] Opened browser instance %d with %s", instance_id + 1, url)
+        # Keep the browser open until closed externally
+        while True:
+            time.sleep(1)
+
     def _open_browser_selenium_process(self, url: str, instance_id: int) -> None:
         """Open a browser instance using Selenium WebDriver.
 
@@ -236,7 +298,7 @@ class BrowserBot:
             instance_id (int): ID for tracking this instance.
         """
 
-        def run_selenium_in_process(url: str, instance_id: int) -> None:  # noqa: PLR0912
+        def run_selenium_in_process(url: str, instance_id: int) -> None:
             """Run Selenium browser in a separate process."""
             driver = None
             try:
@@ -245,58 +307,7 @@ class BrowserBot:
                 options = webdriver.ChromeOptions()
 
                 driver = webdriver.Chrome(options=options)
-                driver.get(url)
-
-                # Wait for page to load
-                time.sleep(3)
-
-                # Minimize window if configured
-                if self.minimize_windows:
-                    try:
-                        driver.minimize_window()
-                    except Exception as e:
-                        logger.warning("[Selenium] Could not minimize window: %s", e)
-
-                if url.startswith("https://youtu.be/"):
-                    url_nav = url.replace("https://youtu.be/", "https://www.youtube.com/watch?v=")
-                else:
-                    url_nav = url
-
-                # Handle YouTube videos
-                if "youtube.com" in url_nav:
-                    self._handle_youtube_controls(driver)
-
-                # Handle Spotify music
-                elif "spotify.com" in url:
-                    try:
-                        # Try to click play button
-                        driver.execute_script("""
-                            const playBtn = document.querySelector('[data-testid="play"]') ||
-                                           document.querySelector('button[aria-label="Play"]') ||
-                                           document.querySelector('[data-testid="playerPlayPauseButton"]');
-                            if (playBtn) playBtn.click();
-                        """)
-                        time.sleep(1)
-                        # Set volume to 0 (mute)
-                        driver.execute_script("""
-                            const volumeSlider = document.querySelector(
-                                '[data-testid="volume-slider"]'
-                            );
-                            if (volumeSlider) {
-                                volumeSlider.value = 0;
-                                volumeSlider.dispatchEvent(new Event('input', { bubbles: true }));
-                                volumeSlider.dispatchEvent(new Event('change', { bubbles: true }));
-                            }
-                        """)
-                        logger.info("[Selenium] Spotify playback started (muted)")
-                        time.sleep(0.5)
-                    except Exception as e:
-                        logger.warning("[Selenium] Error controlling Spotify: %s", e)
-
-                logger.info("[Selenium] Opened browser instance %d with %s", instance_id + 1, url)
-                # Keep the browser open until closed externally
-                while True:
-                    time.sleep(1)
+                self._play_in_selenium(driver, url, instance_id)
 
             except Exception as e:
                 logger.warning("[Selenium] Error opening browser %d: %s", instance_id, e)
@@ -335,6 +346,25 @@ class BrowserBot:
 
         self.processes.append(ThreadProcess(thread))
 
+    def _launch_default_browser(self, url: str) -> subprocess.Popen:
+        """Launch the browser of the operating system in a new independent process.
+
+        Args:
+            url (str): The URL to open.
+
+        Returns:
+            subprocess.Popen: The launcher process.
+        """
+        # Launch browser in a new independent process
+        if sys.platform == "win32":
+            # On Windows, try multiple approaches
+            return self._launch_chrome_windows(url)
+        # On Linux/Mac, use 'xdg-open' or 'open' command
+        cmd = "open" if sys.platform == "darwin" else "xdg-open"
+        return subprocess.Popen(  # noqa: S603
+            [cmd, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+
     def _open_browser_webbrowser_process(self, url: str, instance_id: int) -> None:
         """Open a browser instance using system default browser launcher.
 
@@ -347,17 +377,7 @@ class BrowserBot:
             instance_id (int): ID for tracking this instance.
         """
         try:
-            # Launch browser in a new independent process
-            if sys.platform == "win32":
-                # On Windows, try multiple approaches
-                process = self._launch_chrome_windows(url)
-            else:
-                # On Linux/Mac, use 'xdg-open' or 'open' command
-                cmd = "open" if sys.platform == "darwin" else "xdg-open"
-                process = subprocess.Popen(  # noqa: S603
-                    [cmd, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-                )
-
+            process = self._launch_default_browser(url)
             self.processes.append(process)
             logger.info(
                 "[Webbrowser] Opened browser instance %d (PID: %d) with %s",
@@ -376,6 +396,25 @@ class BrowserBot:
 
         except Exception as e:
             logger.warning("[Webbrowser] Error opening browser %d: %s", instance_id, e)
+
+    def _chrome_arguments(self, chrome_path: str, url: str) -> list[str]:
+        """Build the Chrome command line.
+
+        Args:
+            chrome_path (str): Path of chrome.exe.
+            url (str): The URL to open.
+
+        Returns:
+            list[str]: Program and arguments.
+        """
+        # https://peter.sh/experiments/chromium-command-line-switches/
+        args = [chrome_path, "--new-window", "--mute-audio"]
+        # Add minimize flag if configured
+        if self.minimize_windows:
+            args.append("--window-position=0,0")
+            args.append("--window-size=10,10")
+        args.append(url)
+        return args
 
     def _launch_chrome_windows(self, url: str) -> subprocess.Popen:
         """Launch Chrome on Windows using direct path or system fallback.
@@ -400,16 +439,8 @@ class BrowserBot:
         for chrome_path in default_chrome_paths:
             if chrome_path and Path(chrome_path).exists():
                 try:
-                    # https://peter.sh/experiments/chromium-command-line-switches/
-                    args = [chrome_path, "--new-window", "--mute-audio"]
-                    # Add minimize flag if configured
-                    if self.minimize_windows:
-                        args.append("--window-position=0,0")
-                        args.append("--window-size=10,10")
-                    args.append(url)
-
                     process = subprocess.Popen(  # noqa: S603
-                        args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                        self._chrome_arguments(chrome_path, url), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
                     )
                     logger.info("[Webbrowser] Launched Chrome via direct path: %s", chrome_path)
                     return process
@@ -429,6 +460,21 @@ class BrowserBot:
             cmd_args, shell=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
         )
         return process
+
+    def _release_spotify(self, url: str, instance_id: int) -> None:
+        """Let the next Spotify instance open when this one was Spotify.
+
+        Args:
+            url (str): URL that was opened in the browser.
+            instance_id (int): ID of the browser instance.
+        """
+        # If it was Spotify, release the lock
+        if "spotify.com" in url:
+            self._spotify_active_event.set()
+            logger.info(
+                "[Spotify] Instance %d closed, next Spotify instance can now open",
+                instance_id + 1,
+            )
 
     def _monitor_browser_process(self, process: subprocess.Popen, instance_id: int, url: str) -> None:
         """Monitor a browser process and notify when it closes.
@@ -451,13 +497,7 @@ class BrowserBot:
                     exit_code,
                 )
 
-            # If it was Spotify, release the lock
-            if "spotify.com" in url:
-                self._spotify_active_event.set()
-                logger.info(
-                    "[Spotify] Instance %d closed, next Spotify instance can now open",
-                    instance_id + 1,
-                )
+            self._release_spotify(url, instance_id)
 
         except Exception as e:
             if self.enable_browser_monitor:
@@ -526,35 +566,20 @@ class BrowserBot:
         """
         browser_processes = ["chrome"]
 
-        try:
+        for browser in browser_processes:
             if sys.platform == "win32":
                 # Windows: use taskkill command
-                for browser in browser_processes:
-                    try:
-                        subprocess.run(  # noqa: S603
-                            ["taskkill", "/IM", f"{browser}.exe", "/F"],  # noqa: S607
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            check=False,
-                        )
-                        logger.info("[Force Kill] Terminated %s.exe", browser)
-                    except Exception:
-                        pass
+                name, command = f"{browser}.exe", ["taskkill", "/IM", f"{browser}.exe", "/F"]
             else:
                 # Linux/Mac: use pkill command
-                for browser in browser_processes:
-                    try:
-                        subprocess.run(  # noqa: S603
-                            ["pkill", "-9", browser],  # noqa: S607
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            check=False,
-                        )
-                        logger.info("[Force Kill] Terminated %s", browser)
-                    except Exception:
-                        pass
-        except Exception as e:
-            logger.warning("Error during force kill: %s", e)
+                name, command = browser, ["pkill", "-9", browser]
+            try:
+                subprocess.run(  # noqa: S603
+                    command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False
+                )
+                logger.info("[Force Kill] Terminated %s", name)
+            except Exception:
+                pass
 
     def close_specific(self, instance_id: int) -> None:
         """Close a specific browser instance by ID.
