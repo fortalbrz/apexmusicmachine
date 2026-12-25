@@ -7,11 +7,13 @@ auto-detection only when nothing is set, and the CLI plumbing.
 """
 
 import json
+import os
 import sys
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from pyllmrouter import LLMError, NoProviderAvailableError, Provider, ProviderStatus
+from pyllmrouter import LLMError, NoProviderAvailableError, Provider, ProviderStatus, RouterChat
 from pyllmrouter.providers import AnthropicChat, GeminiChat, OllamaChat
 from typer.testing import CliRunner
 
@@ -125,6 +127,81 @@ class TestAutoDetection:
             create_llm()
 
 
+def _router_config(text: str) -> None:
+    """Write the user's pyllmrouter configuration file (an empty folder of this test)."""
+    Path(os.environ["LLMROUTER_CONFIG"]).write_text(text, encoding="utf-8")
+
+
+def _candidate(chat: AbstractChat, provider: Provider) -> AbstractChat:
+    """Return the chat a router uses for ``provider``, as if every provider were reachable."""
+    assert isinstance(chat, RouterChat)
+    with patch("pyllmrouter.router.probe_provider", lambda p: ProviderStatus(p, True, "stub")):
+        return chat._chat_for(provider)
+
+
+class TestWebSearch:
+    """Prompts must not be sent to a search engine, or answered from one, unless the caller wants that."""
+
+    def test_it_is_off_even_when_the_environment_turns_it_on(self, monkeypatch):
+        monkeypatch.setenv("LLMROUTER_WEB_SEARCH", "1")
+        assert create_llm("ollama").web_search is False
+
+    def test_it_is_off_for_every_provider_of_a_quota_router(self, monkeypatch):
+        monkeypatch.setenv("LLMROUTER_WEB_SEARCH", "1")
+        monkeypatch.setenv("LLMROUTER_SWITCH_ON_QUOTA", "1")
+        chat = create_llm("ollama")
+        assert _candidate(chat, Provider.OLLAMA).web_search is False
+        assert _candidate(chat, Provider.LLAMACPP).web_search is False
+
+    @pytest.mark.parametrize("quota", ["0", "1"])
+    @pytest.mark.parametrize(("value", "expected"), [(True, True), (None, True), (False, False)])
+    def test_the_caller_can_turn_it_on_or_leave_it_to_the_user(self, monkeypatch, quota, value, expected):
+        monkeypatch.setenv("LLMROUTER_WEB_SEARCH", "1")
+        monkeypatch.setenv("LLMROUTER_SWITCH_ON_QUOTA", quota)
+        chat = create_llm("ollama", web_search=value)
+        if quota == "1":
+            chat = _candidate(chat, Provider.OLLAMA)
+        assert chat.web_search is expected
+
+
+class TestFailoverRouter:
+    @pytest.fixture
+    def failover(self, monkeypatch):
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+        _router_config("[router]\nfailover = true\n")
+
+    @pytest.mark.usefixtures("failover")
+    def test_the_application_default_is_used(self):
+        assert _candidate(create_llm(), Provider.ANTHROPIC).model == DEFAULT_CLAUDE_MODEL
+
+    @pytest.mark.usefixtures("failover")
+    def test_the_environment_model_beats_the_application_default(self, monkeypatch):
+        monkeypatch.setenv("CLAUDE_MODEL", "from-env")
+        chat = create_llm()
+        assert _candidate(chat, Provider.ANTHROPIC).model == "from-env"
+        assert _candidate(chat, Provider.OLLAMA).model == DEFAULT_OLLAMA_MODEL
+
+    def test_the_configured_model_beats_the_application_default(self):
+        _router_config('[router]\nfailover = true\n[capabilities.ollama]\nmodel = "from-file"\n')
+        assert _candidate(create_llm(), Provider.OLLAMA).model == "from-file"
+
+    @pytest.mark.usefixtures("failover")
+    def test_a_model_without_a_provider_is_an_error_instead_of_being_ignored(self):
+        with pytest.raises(LLMError, match="--provider"):
+            create_llm(None, "my-model")
+
+    @pytest.mark.usefixtures("failover")
+    def test_a_model_with_a_provider_is_used(self, monkeypatch):
+        assert create_llm("ollama", "m").model == "m"
+        monkeypatch.setenv("LLMROUTER_PROVIDER", "ollama")
+        assert create_llm(None, "m").model == "m"
+
+    def test_a_quota_router_accepts_a_model(self, monkeypatch):
+        monkeypatch.setenv("LLMROUTER_SWITCH_ON_QUOTA", "1")
+        with _only_available(Provider.OLLAMA):
+            assert _candidate(create_llm(None, "m"), Provider.OLLAMA).model == "m"
+
+
 class TestCliWiring:
     def test_state_defaults_mean_auto_detect(self):
         assert not cli._State().provider
@@ -144,7 +221,10 @@ class TestCliWiring:
             ProviderStatus(Provider.ANTHROPIC, True, "key set"),
             ProviderStatus(Provider.OLLAMA, False, "down"),
         ]
-        with patch("pyllmrouter.probe_providers", return_value=statuses):
+        with (
+            patch("pyllmrouter.probe_providers", return_value=statuses),
+            patch("pyllmrouter.probe_embedders", return_value=[]),
+        ):
             result = CliRunner().invoke(cli.app, ["providers"])
         assert result.exit_code == 0
         assert "1. [OK ] anthropic" in result.output
@@ -152,7 +232,10 @@ class TestCliWiring:
 
     def test_providers_command_json_and_exit_code_when_none_available(self):
         statuses = [ProviderStatus(Provider.OLLAMA, False, "down")]
-        with patch("pyllmrouter.probe_providers", return_value=statuses):
+        with (
+            patch("pyllmrouter.probe_providers", return_value=statuses),
+            patch("pyllmrouter.probe_embedders", return_value=[]),
+        ):
             result = CliRunner().invoke(cli.app, ["providers", "--json"])
         assert result.exit_code == 1
         assert json.loads(result.output) == [{"provider": "ollama", "available": False, "detail": "down"}]

@@ -5,12 +5,16 @@ Tests for MusicVideoDirector classes.
 """
 
 import json
+import logging
 import pathlib
+import re
 from datetime import timedelta
+from itertools import pairwise
 from unittest.mock import Mock
 
 import pytest
 
+from apexmusic.llm.chat import LLMError
 from apexmusic.llm.musicvideo import MusicAnalysis, MusicSection, MusicVideoDirector, Scene, VideoConceptPlan
 
 
@@ -99,7 +103,10 @@ class TestRun:
             lyrics="[verse] test lyrics",
             duration=timedelta(minutes=3),
             prompt="uplifting melody",
+            language="english",
         )
+        assert director.language == "english"
+        assert director.prompt == "uplifting melody"
         assert director.song_title == "Test Song"
         assert director.clip_description == "A beautiful music video"
         assert director.lyrics == "[verse] test lyrics"
@@ -495,3 +502,277 @@ class TestMusicSectionEnum:
         assert MusicSection.CHORUS.value == "chorus"
         assert MusicSection.BREAK.value == "break"
         assert MusicSection.OUTRO.value == "outro"
+
+
+ANALYSIS = {
+    "overall_sentiment": "hopeful",
+    "emotional_arc": "rising",
+    "dominant_feelings": ["joy"],
+    "key_themes": ["sea"],
+    "suggested_aesthetics": ["film grain"],
+    "color_palette": ["teal"],
+    "video_title": "A Title",
+    "video_description": "A description",
+}
+CONCEPT = {
+    "concept_title": "Waves",
+    "concept_description": "People and the sea",
+    "visual_style": "cinematic",
+    "narrative_arc": "night to day",
+    "key_visual_metaphors": ["tide"],
+    "color_scheme": {"primary": "teal", "secondary": "sand"},
+    "camera_style": "handheld",
+    "overall_mood": "warm",
+}
+
+
+def _scenes(count: int) -> list[dict]:
+    return [
+        {
+            "sequence_number": 1,
+            "section_type": "verse",
+            "description": f"Scene text {i}",
+            "visual_elements": ["neon", "rain"],
+            "mood": "calm",
+            "camera_movement": "pan",
+        }
+        for i in range(count)
+    ]
+
+
+class FakeChat:
+    """Answers each kind of request; a reply may be text, a JSON value, an exception, or a list of these in turn."""
+
+    def __init__(self, *, analysis: object = ANALYSIS, concept: object = CONCEPT, scenes: object = None, video=None):
+        self.replies = {
+            "analysis": analysis,
+            "concept": concept,
+            "scenes": _scenes(3) if scenes is None else scenes,
+            "video": video or "A KLING PROMPT",
+        }
+        self.requests: list[tuple[str, str]] = []
+        self.options: list[dict] = []
+        self.history: list[str] = []
+        self.history_sizes: list[int] = []
+
+    def reset_conversation(self) -> None:
+        self.history = []
+
+    def set_system_message(self, message: str) -> None:
+        self.history.insert(0, message)
+
+    def chat(self, prompt: str, **options) -> str:
+        starts = {"Analyze": "analysis", "Create a compelling": "concept", "Create a detailed scene": "scenes"}
+        kind = next((name for start, name in starts.items() if prompt.startswith(start)), "video")
+        reply = self.replies[kind]
+        if isinstance(reply, Turns):
+            reply = reply[min(len(self.sent(kind)), len(reply) - 1)]
+        self.requests.append((kind, prompt))
+        self.options.append(options)
+        self.history_sizes.append(len(self.history))
+        self.history += [prompt, "reply"]
+        if isinstance(reply, Exception):
+            raise reply
+        return reply if isinstance(reply, str) else json.dumps(reply)
+
+    def sent(self, kind: str) -> list[str]:
+        return [prompt for name, prompt in self.requests if name == kind]
+
+
+class Turns(list):
+    """Successive replies to one kind of request (the last one repeats)."""
+
+
+def _run(chat: FakeChat, seconds: float = 30, **kwargs) -> MusicVideoDirector:
+    director = MusicVideoDirector(chat, artist_name="Band")  # type: ignore[arg-type]
+    director.run("by the sea", song_title="Song", duration=timedelta(seconds=seconds), **kwargs)
+    return director
+
+
+class TestRunState:
+    def test_second_song_does_not_reuse_the_first_plan(self):
+        chat = FakeChat()
+        director = _run(chat, language="english", audio_file="one.mp3")
+        director.get_full_plan()
+        chat.replies["concept"] = CONCEPT | {"concept_title": "Second"}
+        director.run("other", song_title="Two")
+        plan = director.get_full_plan()
+        assert plan["concept"]["title"] == "Second"
+        assert plan["metadata"]["duration"] == 240
+        assert plan["metadata"]["language"] == "portuguese"
+        assert plan["metadata"]["audio_file"] is None
+        assert len(chat.sent("analysis")) == 2
+
+    def test_metadata_has_language_and_audio_file(self):
+        director = _run(FakeChat(), language="english", audio_file=pathlib.Path("song.mp3"))
+        metadata = director.get_full_plan()["metadata"]
+        assert metadata["language"] == "english"
+        assert metadata["audio_file"] == "song.mp3"
+        assert "Song Language: english" in director.chat_service.sent("analysis")[0]  # type: ignore[attr-defined]
+
+    def test_null_values_use_the_defaults(self):
+        director = MusicVideoDirector(FakeChat())  # type: ignore[arg-type]
+        director.run("x", song_title=None, lyrics=None, prompt=None, language=None, duration=None, audio_file="")
+        assert (director.song_title, director.lyrics, director.language) == ("untitled", "", "portuguese")
+        assert director.duration == timedelta(minutes=4)
+        assert director.audio_file is None
+
+    @pytest.mark.parametrize("duration, seconds", [(95.5, 95.5), ("4:18", 258), (timedelta(seconds=7), 7)])
+    def test_duration_forms(self, director, duration, seconds):
+        director.run("x", duration=duration)
+        assert director.duration == timedelta(seconds=seconds)
+
+    @pytest.mark.parametrize("duration", [timedelta(0), 0, "soon"])
+    def test_duration_must_be_positive(self, director, duration):
+        with pytest.raises(ValueError, match="duration"):
+            director.run("x", duration=duration)
+
+    def test_plan_without_run(self):
+        plan = MusicVideoDirector(FakeChat()).get_full_plan()  # type: ignore[arg-type]
+        assert plan["metadata"]["song_sections"] == 0
+
+
+class TestSections:
+    def test_production_tags_are_not_sections(self):
+        lyrics = (
+            "[professional mastering]\n[high-fidelity]\n[##autotune]\n[Dolby Surround]\n[Verse 2]\na\n[pre-chorus]\nb\n"
+            "[Drop Instrumental]\n[Guitar Solo]\n[Refrão]\nc\n[End]"
+        )
+        director = _run(FakeChat(), lyrics=lyrics)
+        assert [s["name"] for s in director.sections] == [
+            "verse 2",
+            "pre-chorus",
+            "drop instrumental",
+            "guitar solo",
+            "refrão",
+        ]
+        assert director.sections[-1]["content"] == "c"
+
+    def test_unknown_tags_are_kept_when_nothing_else_matches(self):
+        assert [s["name"] for s in _run(FakeChat(), lyrics="[part a] x [part b] y").sections] == ["part a", "part b"]
+
+
+class TestSceneTiming:
+    @pytest.mark.parametrize("seconds, count", [(230, 12), (230, 23), (230, 46), (258, 13), (4.5, 1), (95.3, 7)])
+    def test_scenes_cover_the_whole_song(self, seconds, count):
+        scenes = _run(FakeChat(scenes=_scenes(count)), seconds=seconds).create_scene_sequence()
+        assert scenes[0].start_time == 0
+        assert scenes[-1].end_time == pytest.approx(seconds, abs=1e-9)
+        assert all(a.end_time == b.start_time for a, b in pairwise(scenes))
+        assert max(s.duration for s in scenes) <= 10 + 1e-9
+        assert [s.sequence_number for s in scenes] == list(range(1, len(scenes) + 1))
+        assert len(scenes) % count == 0
+        assert {s.description for s in scenes} == {f"Scene text {i}" for i in range(count)}
+
+    def test_prompt_asks_for_the_needed_number_of_scenes(self):
+        chat = FakeChat()
+        _run(chat, seconds=230).create_scene_sequence()
+        prompt = chat.sent("scenes")[0]
+        assert "230 seconds" in prompt
+        assert "exactly 23 scenes" in prompt
+        assert "0:03:50" not in prompt
+
+
+class TestUnexpectedReplies:
+    @pytest.mark.parametrize(
+        "replies",
+        [
+            {"analysis": [ANALYSIS]},
+            {"analysis": {"analysis": ANALYSIS}},
+            {"analysis": ANALYSIS | {"dominant_feelings": None, "key_themes": [{"theme": "sea"}, 3, None]}},
+            {"analysis": ANALYSIS | {"overall_sentiment": ["a", "b"], "dominant_feelings": "joy"}},
+            {"concept": CONCEPT | {"color_scheme": ["teal", "sand"], "key_visual_metaphors": {"a": "tide"}}},
+            {"concept": CONCEPT | {"color_scheme": {"primary": None, "secondary": 3}}},
+            {"scenes": ["a scene", *_scenes(3), None, {"mood": "no description"}]},
+            {"scenes": {"scenes": _scenes(3)}},
+            {"scenes": "Here are the [verse] scenes:\n```json\n" + json.dumps(_scenes(3)) + "\n```\nEnjoy [them]"},
+            {"scenes": json.dumps(_scenes(3)).replace("Scene text 1", "Scene\ntext 1")},
+        ],
+    )
+    def test_plan_is_complete(self, replies):
+        plan = _run(FakeChat(**replies)).get_full_plan()
+        assert len(plan["scenes"]) == 3
+        assert all(s["kling_prompt"] == "A KLING PROMPT" for s in plan["scenes"])
+        assert all(isinstance(text, str) for text in plan["analysis"]["key_themes"])
+        assert plan["concept"]["title"] == "Waves"
+        assert plan["social"]["video_title"] == "A Title"
+
+    def test_text_instead_of_a_list_stays_whole(self):
+        chat = FakeChat(scenes=[_scenes(1)[0] | {"visual_elements": "neon"}])
+        director = _run(chat, seconds=5)
+        director.get_full_plan()
+        assert director.scene_sequence[0].visual_elements == ["neon"]
+        assert "Visual Elements:\nneon\n" in chat.sent("video")[0]
+
+    def test_single_scene_object_for_a_short_song(self):
+        assert len(_run(FakeChat(scenes=_scenes(1)[0]), seconds=5).create_scene_sequence()) == 1
+
+    @pytest.mark.parametrize("bad", ["sorry", "[]", json.dumps(_scenes(20))[:-300], '{"scenes": []}'])
+    def test_scenes_are_requested_again_then_reported(self, bad, caplog):
+        chat = FakeChat(scenes=Turns([bad, _scenes(3)]))
+        with caplog.at_level(logging.WARNING):
+            assert len(_run(chat).create_scene_sequence()) == 3
+        assert bad[:40] in caplog.text
+
+        chat = FakeChat(scenes=bad)
+        with pytest.raises(LLMError, match="scene"):
+            _run(chat).create_scene_sequence()
+        assert len(chat.sent("scenes")) == 2
+
+    def test_useless_analysis_and_concept_fall_back_with_a_warning(self, caplog):
+        chat = FakeChat(analysis="sorry", concept="sorry")
+        plan = _run(chat).get_full_plan()
+        assert plan["social"]["video_title"] == "Song - Band"
+        assert plan["concept"]["title"] == "Untitled Video"
+        assert (len(chat.sent("analysis")), len(chat.sent("concept"))) == (2, 2)
+        assert "sorry" in caplog.text
+
+    def test_parse_skips_brackets_in_prose(self, director):
+        assert director._parse_json_response('note [verse] {"a": "x\ny"}') == {"a": "x\ny"}
+
+
+class TestPromptTemplates:
+    def test_templates_are_valid_json_with_the_keys_that_are_read(self):
+        chat = FakeChat()
+        _run(chat).get_full_plan()
+        for kind, expected in (("analysis", ANALYSIS), ("concept", CONCEPT)):
+            template = re.search(r"^\{.*^\}", chat.sent(kind)[0], re.DOTALL | re.MULTILINE)
+            assert template is not None
+            assert set(json.loads(template.group())) == set(expected)
+        assert "{{" not in chat.sent("scenes")[0]
+        assert "}}" not in chat.sent("scenes")[0]
+
+
+class TestScenePrompts:
+    def test_each_request_starts_a_new_conversation(self):
+        chat = FakeChat()
+        _run(chat).get_full_plan()
+        assert chat.history_sizes == [0, 0, 0, 1, 1, 1]
+
+    def test_prompts_are_not_cut(self):
+        chat = FakeChat()
+        _run(chat).get_full_plan()
+        assert all(options.get("max_tokens") is None for options in chat.options)
+
+    @pytest.mark.parametrize("failure", [LLMError("returned an empty response"), "  "])
+    def test_failed_scene_gets_a_prompt_from_its_fields(self, failure, caplog):
+        chat = FakeChat(video=Turns(["ONE", failure, "THREE"]))
+        director = _run(chat)
+        plan = director.get_full_plan()
+        prompts = [s["kling_prompt"] for s in plan["scenes"]]
+        assert (prompts[0], prompts[2]) == ("ONE", "THREE")
+        for text in ("Scene text 1", "neon, rain", "pan", "cinematic"):
+            assert text in prompts[1]
+        assert director.failed_prompts == [2]
+        assert "scene 2" in caplog.text
+        assert director.get_full_plan() == plan
+        assert len(chat.sent("video")) == 3
+
+    def test_only_missing_prompts_are_requested(self):
+        chat = FakeChat()
+        director = _run(chat)
+        director.create_scene_sequence()
+        director.scene_sequence[0].kling_prompt = "KEPT"
+        plan = director.get_full_plan()
+        assert [s["kling_prompt"] for s in plan["scenes"]] == ["KEPT", "A KLING PROMPT", "A KLING PROMPT"]
+        assert len(chat.sent("video")) == 2

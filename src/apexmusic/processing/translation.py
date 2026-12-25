@@ -65,12 +65,17 @@ BRIEF:
 {brief}"""
 
 
+_FIELDS = ("title", "lyrics", "analysis", "brief")
+# upper case only: a lyric line such as "Title: of my heart" is not a label
+_LABEL = re.compile(r"^[ \t#*_]*(TITLE|LYRICS|ANALYSIS|BRIEF)[ \t*_]*:[*_]*[ \t]*", re.MULTILINE)
+
+
 def _parse_translation(raw: str, language: str) -> dict:
     """Extract labeled fields from the LLM translation response.
 
-    Uses a regex to locate ``TITLE:``, ``LYRICS:``, ``ANALYSIS:``, and ``BRIEF:``
-    labels that occupy their own line, then slices the text between consecutive
-    matches. Missing labels produce an empty string for that field.
+    Finds the labels ``TITLE:``, ``LYRICS:``, ``ANALYSIS:`` and ``BRIEF:`` at the start of a line, with or without
+    Markdown formatting and with the text on the same or the next line, and slices the text between them. Only the
+    first label of each kind counts, in this order. Fields without text stay empty and are logged.
 
     Args:
         raw: Raw LLM response text.
@@ -79,23 +84,20 @@ def _parse_translation(raw: str, language: str) -> dict:
     Returns:
         Dict with keys ``language``, ``title``, ``lyrics``, ``analysis``, ``brief``.
     """
-    labels = ["TITLE", "LYRICS", "ANALYSIS", "BRIEF"]
-    keys = ["title", "lyrics", "analysis", "brief"]
-    result: dict[str, str] = {
-        "language": language,
-        "title": "",
-        "lyrics": "",
-        "analysis": "",
-        "brief": "",
-    }
-    pattern = re.compile(r"^(" + "|".join(labels) + r"):\s*$", re.MULTILINE)
-    matches = list(pattern.finditer(raw))
-    for i, match in enumerate(matches):
-        label = match.group(1)
-        start = match.end()
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(raw)
-        key = keys[labels.index(label)]
-        result[key] = raw[start:end].strip()
+    result: dict[str, str] = {"language": language, **dict.fromkeys(_FIELDS, "")}
+    labels: list[tuple[int, re.Match[str]]] = []
+    for match in _LABEL.finditer(raw):
+        position = _FIELDS.index(match[1].lower())
+        if not labels or position > labels[-1][0]:
+            labels.append((position, match))
+    ends = [match.start() for _, match in labels[1:]] + [len(raw)] * bool(labels)
+    for (position, match), end in zip(labels, ends, strict=True):
+        result[_FIELDS[position]] = raw[match.end() : end].strip()
+    result["title"] = result["title"].strip("*_ ")
+
+    missing = [field for field in _FIELDS if not result[field]]
+    if missing:
+        logger.warning("The translation into %s has no %s", language, ", ".join(missing))
     return result
 
 
@@ -241,7 +243,7 @@ class LyricsTranslationService:
             "brief": "",
         }
         try:
-            raw = self._create_chat().chat(prompt, max_tokens=4096)
+            raw = self._create_chat().chat(prompt)
         except Exception:
             logger.exception("Translation failed for language %s", language)
             return empty

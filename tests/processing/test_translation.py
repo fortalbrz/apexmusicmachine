@@ -54,25 +54,25 @@ class TestCreateChat(unittest.TestCase):
 
     def test_claude_default_model_is_the_application_default(self):
         svc = LyricsTranslationService(backend="claude")
-        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k"}, clear=True):
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k"}):
             chat = svc._create_chat()
         self.assertEqual(chat.model, DEFAULT_CLAUDE_MODEL)
 
     def test_ollama_default_model_is_the_application_default(self):
         svc = LyricsTranslationService(backend="ollama")
-        with patch.dict(os.environ, {}, clear=True):
+        with patch.dict(os.environ, {}):
             chat = svc._create_chat()
         self.assertEqual(chat.model, DEFAULT_OLLAMA_MODEL)
 
     def test_env_model_beats_application_default_and_explicit_beats_env(self):
-        with patch.dict(os.environ, {"OLLAMA_MODEL": "my-model"}, clear=True):
+        with patch.dict(os.environ, {"OLLAMA_MODEL": "my-model"}):
             self.assertEqual(LyricsTranslationService(backend="ollama")._create_chat().model, "my-model")
             self.assertEqual(
                 LyricsTranslationService(backend="ollama", model="explicit")._create_chat().model, "explicit"
             )
 
     def test_llm_backend_env_selects_the_provider(self):
-        with patch.dict(os.environ, {"LLM_BACKEND": "ollama"}, clear=True):
+        with patch.dict(os.environ, {"LLM_BACKEND": "ollama"}):
             chat = LyricsTranslationService()._create_chat()
         self.assertEqual(chat.provider.value, "ollama")
 
@@ -173,6 +173,49 @@ class TestParseTranslation(unittest.TestCase):
         result = _parse_translation(raw, "de")
         self.assertEqual(result["lyrics"], "Line one\nLine two\n[Chorus]")
 
+    def test_common_label_spellings(self):
+        variants = {
+            "bold": "**TITLE:**\nCorazón\n**LYRICS:**\nla\n**ANALYSIS:**\nA\n**BRIEF:**\nB",
+            "colon outside bold": "**TITLE**: Corazón\n**LYRICS**:\nla\n**ANALYSIS**:\nA\n**BRIEF**:\nB",
+            "heading": "## TITLE:\nCorazón\n## LYRICS:\nla\n## ANALYSIS:\nA\n## BRIEF:\nB",
+            "inline": "TITLE: Corazón\nLYRICS:\nla\nANALYSIS: A\nBRIEF: B",
+            "bold title": "TITLE: **Corazón**\nLYRICS:\nla\nANALYSIS: A\nBRIEF: B",
+        }
+        expected = {"language": "es", "title": "Corazón", "lyrics": "la", "analysis": "A", "brief": "B"}
+        for name, raw in variants.items():
+            with self.subTest(name):
+                self.assertEqual(_parse_translation(raw, "es"), expected)
+
+    def test_text_that_looks_like_a_label_stays_in_the_lyrics(self):
+        lyrics = "Title: of my heart\nTITLE: again\nla"
+        raw = f"TITLE:\nT\nLYRICS:\n{lyrics}\nANALYSIS:\nA\nBRIEF:\nB\nBRIEF: more"
+        result = _parse_translation(raw, "es")
+        self.assertEqual(result["title"], "T")
+        self.assertEqual(result["lyrics"], lyrics)
+        self.assertEqual(result["brief"], "B\nBRIEF: more")
+
+    def test_formatting_inside_the_text_is_kept(self):
+        raw = "TITLE:\nT\nLYRICS:\nla\nANALYSIS: **Musicality** is dark\nBRIEF:\nB"
+        self.assertEqual(_parse_translation(raw, "es")["analysis"], "**Musicality** is dark")
+
+    def test_missing_fields_are_logged(self):
+        with self.assertLogs("apexmusic.processing.translation", "WARNING") as logs:
+            _parse_translation("TITLE:\nT\nLYRICS:\nla\nANALYSIS:\n", "de")
+        self.assertIn("de", logs.output[0])
+        self.assertIn("analysis, brief", logs.output[0])
+
+    def test_an_answer_without_labels_gives_empty_fields(self):
+        for raw in ("", "I can't translate these lyrics.", "Title:\nT\nLyrics:\nla", "TÍTULO:\nT"):
+            with self.subTest(raw):
+                with self.assertLogs("apexmusic.processing.translation", "WARNING") as logs:
+                    result = _parse_translation(raw, "es")
+                self.assertEqual(result, {"language": "es", "title": "", "lyrics": "", "analysis": "", "brief": ""})
+                self.assertIn("title, lyrics, analysis, brief", logs.output[0])
+
+    def test_a_complete_answer_logs_nothing(self):
+        with self.assertNoLogs("apexmusic.processing.translation", "WARNING"):
+            _parse_translation("TITLE:\nT\nLYRICS:\nla\nANALYSIS:\nA\nBRIEF:\nB", "de")
+
 
 class TestTranslateOne(unittest.TestCase):
     RAW_RESPONSE = (
@@ -214,6 +257,13 @@ class TestTranslateOne(unittest.TestCase):
                 "brief": "",
             },
         )
+
+    def test_the_answer_length_is_left_to_the_provider(self):
+        mock = _mock_chat(self.RAW_RESPONSE)
+        svc = LyricsTranslationService(backend="ollama")
+        with patch.object(svc, "_create_chat", return_value=mock):
+            svc._translate_one("T", SAMPLE_LYRICS, "a", "b", "es")
+        self.assertNotIn("max_tokens", mock.chat.call_args.kwargs)
 
     def test_fresh_chat_per_call(self):
         svc = LyricsTranslationService(backend="ollama")
@@ -298,6 +348,13 @@ class TestProcess(unittest.TestCase):
         self.assertEqual(pt_br["title"], "")
         es = next(t for t in result["translations"] if t["language"] == "es")
         self.assertEqual(es["title"], "T")
+
+    def test_a_refused_translation_does_not_lose_the_other_fields(self):
+        svc = self._make_svc(["es"])
+        with patch.object(svc, "_create_chat", return_value=_mock_chat("I can't translate these lyrics.")):
+            result = svc.process(SAMPLE_LYRICS)
+        self.assertEqual(result["analysis"], "I can't translate these lyrics.")
+        self.assertEqual(result["translations"][0]["lyrics"], "")
 
 
 if __name__ == "__main__":
